@@ -11,18 +11,22 @@ interface Document {
   num_chunks: number;
 }
 
-export function UploadPanel() {
+interface Props {
+  collectionId?: string;
+}
+
+export function UploadPanel({ collectionId = "default" }: Props) {
   const [documents, setDocuments] = useState<Document[]>([]);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    fetch(`${API_BASE}/documents/`)
+    fetch(`${API_BASE}/documents/?collection_id=${collectionId}`)
       .then((r) => (r.ok ? r.json() : []))
       .then((docs: Document[]) => setDocuments(docs))
       .catch(() => {});
-  }, []);
+  }, [collectionId]);
 
   async function handleUpload(files: FileList | null) {
     if (!files) return;
@@ -30,7 +34,7 @@ export function UploadPanel() {
     setError(null);
     for (const file of Array.from(files)) {
       try {
-        const doc = await uploadDocument(file);
+        const doc = await uploadDocument(file, collectionId);
         setDocuments((prev) => [doc, ...prev]);
       } catch (e) {
         setError(e instanceof Error ? e.message : "Upload failed");

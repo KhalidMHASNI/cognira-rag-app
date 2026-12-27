@@ -23,14 +23,48 @@ export interface ChatMessage {
 }
 
 export interface StreamEvent {
-  type: "sources" | "token" | "route";
+  type: "sources" | "token" | "route" | "conversation_id";
   data: unknown;
+}
+
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  collection_id: string;
+  last_message: string;
+  message_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConversationDetail {
+  id: string;
+  title: string;
+  collection_id: string;
+  messages: { id: string; role: string; content: string; sources: Source[]; created_at: string }[];
+}
+
+export interface CollectionItem {
+  id: string;
+  name: string;
+  description: string;
+  document_count: number;
+  created_at: string;
+}
+
+export interface CollectionStats {
+  collection_id: string;
+  total_documents: number;
+  total_chunks: number;
+  total_conversations: number;
+  total_messages: number;
 }
 
 export async function* streamChat(
   query: string,
   collectionId: string = "default",
   history: ChatMessage[] = [],
+  conversationId?: string,
 ): AsyncGenerator<StreamEvent> {
   const resp = await fetch(`${API_BASE}/chat/stream`, {
     method: "POST",
@@ -38,6 +72,7 @@ export async function* streamChat(
     body: JSON.stringify({
       query,
       collection_id: collectionId,
+      conversation_id: conversationId || null,
       history: history.map((m) => ({ role: m.role, content: m.content })),
     }),
   });

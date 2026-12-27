@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Cognira — Intelligent RAG Platform",
-  description: "Ask your documents anything with AI-powered retrieval",
+  title: "Cognira · بصيرة",
+  description: "Intelligent RAG Platform — Ask your documents anything",
 };
 
 export default function RootLayout({
@@ -12,7 +12,14 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className="dark">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var t=localStorage.getItem('theme');if(t==='light')document.documentElement.classList.remove('dark');else document.documentElement.classList.add('dark')}catch(e){document.documentElement.classList.add('dark')}})()`,
+          }}
+        />
+      </head>
       <body className="bg-background text-foreground antialiased min-h-screen">
         {children}
       </body>

@@ -5,10 +5,21 @@ import { ChatInput } from "./chat-input";
 import { Message } from "./message";
 import { streamChat, type ChatMessage, type Source } from "@/lib/utils";
 
-export function ChatPanel() {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+interface Props {
+  collectionId: string;
+  conversationId?: string;
+  initialMessages?: ChatMessage[];
+  onConversationId?: (id: string) => void;
+}
+
+export function ChatPanel({ collectionId, conversationId, initialMessages, onConversationId }: Props) {
+  const [messages, setMessages] = useState<ChatMessage[]>(initialMessages || []);
   const [isStreaming, setIsStreaming] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setMessages(initialMessages || []);
+  }, [initialMessages]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
@@ -23,7 +34,7 @@ export function ChatPanel() {
     setMessages((prev) => [...prev, assistantMsg]);
 
     try {
-      for await (const event of streamChat(query, "default", messages)) {
+      for await (const event of streamChat(query, collectionId, messages, conversationId)) {
         if (event.type === "sources") {
           setMessages((prev) => {
             const updated = [...prev];
@@ -40,9 +51,11 @@ export function ChatPanel() {
             updated[updated.length - 1] = last;
             return updated;
           });
+        } else if (event.type === "conversation_id") {
+          onConversationId?.(event.data as string);
         }
       }
-    } catch (err) {
+    } catch {
       setMessages((prev) => {
         const updated = [...prev];
         const last = { ...updated[updated.length - 1] };
@@ -53,16 +66,23 @@ export function ChatPanel() {
     } finally {
       setIsStreaming(false);
     }
-  }, [messages]);
+  }, [messages, collectionId, conversationId, onConversationId]);
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full min-h-0">
       <div ref={scrollRef} className="flex-1 overflow-y-auto p-4">
         <div className="mx-auto max-w-3xl space-y-4">
           {messages.length === 0 && <EmptyState />}
           {messages.map((msg, i) => (
             <Message key={i} message={msg} />
           ))}
+          {isStreaming && messages.length > 0 && messages[messages.length - 1].content === "" && (
+            <div className="flex gap-1 px-4 py-3">
+              <div className="w-2 h-2 rounded-full bg-primary/40 animate-bounce" style={{ animationDelay: "0ms" }} />
+              <div className="w-2 h-2 rounded-full bg-primary/40 animate-bounce" style={{ animationDelay: "150ms" }} />
+              <div className="w-2 h-2 rounded-full bg-primary/40 animate-bounce" style={{ animationDelay: "300ms" }} />
+            </div>
+          )}
         </div>
       </div>
       <ChatInput onSend={handleSend} disabled={isStreaming} />
