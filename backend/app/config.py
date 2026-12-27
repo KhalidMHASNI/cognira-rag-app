@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     retrieval_top_k: int = 20
     rerank_top_n: int = 5
     similarity_threshold: float = 0.3
+    mmr_lambda: float = 0.5
+    parent_chunk_size: int = 1500
 
     # Application
     secret_key: str = "change-me-in-production"

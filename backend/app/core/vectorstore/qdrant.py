@@ -68,6 +68,7 @@ async def upsert_chunks(chunks: list[Chunk], embeddings: list[list[float]]) -> N
                     "chunk_index": chunk.chunk_index,
                     "start_char": chunk.start_char,
                     "end_char": chunk.end_char,
+                    "parent_id": chunk.parent_id,
                     **chunk.metadata,
                 },
             )
@@ -131,9 +132,10 @@ async def hybrid_search(
             chunk_index=payload.get("chunk_index", 0),
             start_char=payload.get("start_char", 0),
             end_char=payload.get("end_char", 0),
+            parent_id=payload.get("parent_id"),
             metadata={k: v for k, v in payload.items() if k not in {
                 "document_id", "collection_id", "content",
-                "chunk_index", "start_char", "end_char",
+                "chunk_index", "start_char", "end_char", "parent_id",
             }},
         )
         retrieved.append(
@@ -168,3 +170,14 @@ async def collection_exists(collection_id: str) -> bool:
     client = await get_client()
     collections = await client.get_collections()
     return collection_id in [c.name for c in collections.collections]
+
+
+async def get_point_by_id(collection_id: str, point_id: str) -> str | None:
+    client = await get_client()
+    try:
+        points = await client.retrieve(collection_name=collection_id, ids=[point_id])
+        if points:
+            return (points[0].payload or {}).get("content")
+    except Exception:
+        pass
+    return None

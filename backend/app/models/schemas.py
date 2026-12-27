@@ -45,6 +45,7 @@ class Chunk(BaseModel):
     chunk_index: int = 0
     start_char: int = 0
     end_char: int = 0
+    parent_id: str | None = None
 
 
 # ── Chat ──────────────────────────────────────────────────────
@@ -108,3 +109,4 @@ class QueryRoute(StrEnum):
     SIMPLE = "simple"
     COMPLEX = "complex"
     HYDE = "hyde"
+    MULTI_HOP = "multi_hop"
