@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     embedding_provider: str = "openai"
     embedding_model: str = "text-embedding-3-large"
     embedding_dimension: int = 1024
+    ollama_embedding_model: str = "bge-m3"
+    embedding_batch_size: int = 32
+    embedding_cache_ttl: int = 86400
 
     # Qdrant
     qdrant_url: str = "http://localhost:6333"

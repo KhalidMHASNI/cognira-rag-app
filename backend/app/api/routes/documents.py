@@ -127,3 +127,47 @@ async def delete_document(document_id: str, db: AsyncSession = Depends(get_db)) 
     for f in upload_dir.glob(f"{document_id}.*"):
         f.unlink(missing_ok=True)
     return {"deleted": document_id}
+
+
+@router.post("/batch", response_model=list[DocumentMetadata], status_code=202)
+async def batch_upload(
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    files: list[UploadFile] = File(...),
+    collection_id: str = Form("default"),
+) -> list[DocumentMetadata]:
+    results = []
+    upload_dir = Path(settings.upload_dir)
+    upload_dir.mkdir(parents=True, exist_ok=True)
+
+    for file in files:
+        if not file.filename:
+            continue
+        content = await file.read()
+        if len(content) > settings.max_upload_size_mb * 1024 * 1024:
+            continue
+
+        doc_id = str(uuid.uuid4())
+        ext = Path(file.filename).suffix
+        file_path = upload_dir / f"{doc_id}{ext}"
+        file_path.write_bytes(content)
+
+        doc = Document(
+            id=doc_id, filename=file.filename, collection_id=collection_id,
+            content_type=file.content_type or "application/octet-stream",
+            size_bytes=len(content),
+        )
+        db.add(doc)
+        await db.flush()
+
+        background_tasks.add_task(
+            _run_ingestion, doc_id, str(file_path),
+            doc.content_type, file.filename, collection_id,
+        )
+        results.append(DocumentMetadata(
+            id=doc.id, filename=doc.filename, collection_id=doc.collection_id,
+            content_type=doc.content_type, size_bytes=doc.size_bytes, status="processing",
+        ))
+
+    await db.commit()
+    return results

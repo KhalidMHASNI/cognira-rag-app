@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import analytics, chat, collections, conversations, documents
+from app.api.routes import analytics, chat, collections, conversations, documents, keys
 from app.config import settings
 
 
@@ -41,6 +41,7 @@ app.include_router(documents.router, prefix="/api")
 app.include_router(collections.router, prefix="/api")
 app.include_router(conversations.router, prefix="/api")
 app.include_router(analytics.router, prefix="/api")
+app.include_router(keys.router, prefix="/api")
 
 
 @app.get("/api/health")

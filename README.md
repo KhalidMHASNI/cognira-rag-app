@@ -36,6 +36,8 @@ Most RAG apps do naive fixed-size chunking and single-vector search. That gets y
 | Misses keyword-exact matches | Dense vectors only | **Hybrid search** — dense + BM25 sparse vectors |
 | Top-K has irrelevant noise | Raw cosine similarity | **Cross-encoder reranking** + MMR diversity |
 | Simple queries treated like complex ones | One retrieval path | **Agentic query routing** — classifies and dispatches |
+| Complex questions need multiple lookups | Single retrieval | **Multi-hop decomposition** — breaks into sub-queries |
+| Small chunks lose context | Fixed-size chunks | **Parent-child retrieval** — searches small, returns large |
 | No idea if the answer is grounded | Generate and hope | **Corrective RAG** — evaluates retrieval, re-retrieves if weak |
 | "According to the document..." | No attribution | **Inline citations** with source + page links |
 
@@ -63,11 +65,15 @@ Most RAG apps do naive fixed-size chunking and single-vector search. That gets y
 │  │                     │                                     │    │
 │  │                     ├──► HyDE (complex queries)           │    │
 │  │                     │                                     │    │
+│  │                     ├──► Multi-hop (compound questions)   │    │
+│  │                     │                                     │    │
 │  │                     └──► Direct (simple lookups)          │    │
 │  │                                                          │    │
-│  │  Retrieved Chunks ──► Grounding Check ──► Generator ──►  │    │
-│  │                        (Corrective RAG)   (Streaming +   │    │
-│  │                                            Citations)    │    │
+│  │  Retrieved Chunks ──► Parent Resolution ──► MMR ──►      │    │
+│  │                        (expand context)   (diversity)    │    │
+│  │                                                          │    │
+│  │  ──► Grounding Check ──► Generator (Streaming + Cite) ►  │    │
+│  │      (Corrective RAG)                                    │    │
 │  └─────────────────────────────────────────────────────────┘    │
 │                                                                  │
 │  ┌────────────┐  ┌──────────────┐  ┌──────────────────────┐    │
@@ -91,29 +97,39 @@ Most RAG apps do naive fixed-size chunking and single-vector search. That gets y
 ## Features
 
 ### Core RAG Pipeline
-- **Semantic Chunking** — splits documents at natural topic boundaries using embedding similarity, not fixed token counts
-- **Hybrid Retrieval** — combines dense vector search (BGE-M3 / OpenAI) with BM25 sparse vectors via Reciprocal Rank Fusion
-- **Cross-Encoder Reranking** — re-scores retrieved chunks with a cross-encoder model for precision
+- **Semantic Chunking** — splits documents at natural topic boundaries using embedding similarity
+- **Hybrid Retrieval** — combines dense vector search with BM25 sparse vectors via Reciprocal Rank Fusion
+- **Cross-Encoder Reranking** — re-scores retrieved chunks with `ms-marco-MiniLM-L-12-v2`
 - **Maximum Marginal Relevance** — diversifies results to reduce redundancy
+- **Parent-Child Chunk Retrieval** — searches on small chunks, returns parent context to the generator
+- **Multi-Hop Decomposition** — breaks complex questions into sub-queries and merges results
 - **Streaming Generation** — token-by-token streaming with inline source citations
 - **Corrective RAG** — evaluates retrieval quality and re-retrieves with query rewriting when confidence is low
-- **HyDE** — Hypothetical Document Embeddings for complex queries that don't match document vocabulary
-- **Agentic Query Routing** — classifies queries and dispatches to the optimal retrieval strategy
+- **HyDE** — Hypothetical Document Embeddings for vocabulary-mismatched queries
+- **Agentic Query Routing** — classifies queries (simple / complex / multi-hop) and dispatches to the optimal strategy
 
 ### Document Management
 - **Multi-format ingestion** — PDF, DOCX, TXT, Markdown, HTML, CSV with layout-aware parsing
+- **Batch ingestion** — CLI (`python -m app.cli ingest ./docs/`) and multi-file API endpoint
 - **Collections** — organize documents into searchable workspaces
-- **Processing pipeline** — real-time progress tracking, metadata extraction, thumbnail generation
-- **Document viewer** — preview documents with chunk boundary highlighting
+- **Background processing** — async ingestion with status tracking
 
 ### Application
 - **Modern chat UI** — streaming responses, conversation history, source panels
-- **Multi-provider LLM support** — OpenAI, Anthropic Claude, Ollama (local), any OpenAI-compatible API
-- **Local model support** — run entirely offline with Ollama + local embeddings (tested on RTX 3060)
-- **API access** — RESTful API with key management for programmatic use
-- **Analytics dashboard** — query patterns, retrieval quality metrics, usage stats
-- **Dark/light mode** — system-aware theme switching
-- **Responsive design** — works on desktop and tablet
+- **Conversation persistence** — browse, load, and continue past conversations
+- **Multi-provider LLM support** — OpenAI, Anthropic Claude, Ollama (local)
+- **Local model support** — run entirely offline with Ollama + local embeddings
+- **API key management** — create/revoke API keys for programmatic access
+- **Redis embedding cache** — cached embeddings with configurable TTL
+- **Collection analytics** — document/chunk/conversation counts per collection
+- **Dark/light mode** — toggle with localStorage persistence
+- **Evaluation pipeline** — RAGAS-inspired metrics: faithfulness, answer relevancy, context precision
+
+### Deployment
+- **Docker Compose** — single command: `docker compose -f docker-compose.prod.yml up`
+- **Production Dockerfiles** — Python 3.12 slim backend, Node 22 Alpine frontend (standalone output)
+- **Health checks** — all services have health check endpoints
+- **GitHub Actions CI** — ruff lint, pytest, eslint, tsc, build
 
 ---
 
@@ -121,15 +137,15 @@ Most RAG apps do naive fixed-size chunking and single-vector search. That gets y
 
 | Layer | Technology |
 |-------|-----------|
-| **Frontend** | Next.js 15 (App Router), TypeScript, Tailwind CSS 4, shadcn/ui |
-| **Backend** | Python 3.12+, FastAPI, Pydantic v2, SQLAlchemy 2.0 |
+| **Frontend** | Next.js 15 (App Router), TypeScript, Tailwind CSS 4, React 19 |
+| **Backend** | Python 3.12+, FastAPI, Pydantic v2, SQLAlchemy 2.0 async |
 | **Vector Store** | Qdrant (hybrid dense + sparse) |
-| **Database** | PostgreSQL 16 (metadata, users, conversations) |
-| **Cache** | Redis 7 (embedding cache, rate limiting) |
-| **Embeddings** | BGE-M3 (local multilingual) / OpenAI text-embedding-3-large |
+| **Database** | PostgreSQL 16 (metadata, conversations, API keys) |
+| **Cache** | Redis 7 (embedding cache) |
+| **Embeddings** | BGE-M3 (local) / OpenAI text-embedding-3-large / Ollama |
 | **Reranking** | Cross-encoder (ms-marco-MiniLM-L-12-v2) |
-| **LLM** | OpenAI GPT-4o, Anthropic Claude, Ollama (Llama 3.3, Mistral, etc.) |
-| **Document Parsing** | PyMuPDF, python-docx, Unstructured |
+| **LLM** | OpenAI GPT-4o, Anthropic Claude, Ollama (Llama 3.3, etc.) |
+| **Document Parsing** | PyMuPDF, python-docx |
 | **Infrastructure** | Docker Compose, GitHub Actions CI |
 
 ---
@@ -141,41 +157,36 @@ Most RAG apps do naive fixed-size chunking and single-vector search. That gets y
 - Python 3.12+ (for local development)
 - Node.js 20+ (for frontend development)
 
-### 1. Clone and configure
+### Option 1: Docker (recommended)
 
 ```bash
 git clone https://github.com/KhalidMHASNI/cognira.git
 cd cognira
 cp .env.example .env
 # Edit .env with your API keys (or use Ollama for fully local setup)
+docker compose -f docker-compose.prod.yml up
 ```
 
-### 2. Start infrastructure
+Open [http://localhost:3000](http://localhost:3000) and start uploading documents.
+
+### Option 2: Local Development
 
 ```bash
+# Start infrastructure
 docker compose up -d qdrant postgres redis
-```
 
-### 3. Start the backend
-
-```bash
+# Backend
 cd backend
 python -m venv .venv
 source .venv/bin/activate  # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-alembic upgrade head
 uvicorn app.main:app --reload
-```
 
-### 4. Start the frontend
-
-```bash
+# Frontend (new terminal)
 cd frontend
 npm install
 npm run dev
 ```
-
-Open [http://localhost:3000](http://localhost:3000) and start uploading documents.
 
 ### Fully Local Setup (No API Keys)
 
@@ -186,7 +197,14 @@ ollama pull bge-m3
 
 # Set in .env:
 # LLM_PROVIDER=ollama
-# EMBEDDING_PROVIDER=local
+# EMBEDDING_PROVIDER=ollama
+```
+
+### Batch Ingestion
+
+```bash
+cd backend
+python -m app.cli ingest ./path/to/documents/ [collection_id]
 ```
 
 ---
@@ -199,85 +217,69 @@ cognira/
 │   ├── app/
 │   │   ├── main.py                 # FastAPI application
 │   │   ├── config.py               # Settings and environment
+│   │   ├── cli.py                  # CLI batch ingestion
 │   │   ├── api/
+│   │   │   ├── middleware.py       # API key authentication
 │   │   │   └── routes/
 │   │   │       ├── chat.py         # Chat / query endpoints
 │   │   │       ├── documents.py    # Document upload & management
-│   │   │       └── collections.py  # Collection CRUD
+│   │   │       ├── collections.py  # Collection CRUD
+│   │   │       ├── conversations.py# Conversation history
+│   │   │       ├── analytics.py    # Collection statistics
+│   │   │       └── keys.py         # API key management
 │   │   ├── core/
 │   │   │   ├── rag/
 │   │   │   │   ├── pipeline.py     # Orchestrates the full RAG pipeline
 │   │   │   │   ├── chunking.py     # Semantic chunking
-│   │   │   │   ├── embeddings.py   # Embedding providers
-│   │   │   │   ├── retriever.py    # Hybrid search (dense + sparse)
+│   │   │   │   ├── embeddings.py   # Embedding providers + Redis cache
+│   │   │   │   ├── retriever.py    # Hybrid search + multi-hop + MMR
 │   │   │   │   ├── reranker.py     # Cross-encoder reranking
 │   │   │   │   ├── router.py       # Agentic query routing
 │   │   │   │   └── generator.py    # LLM generation with citations
 │   │   │   ├── ingestion/
 │   │   │   │   ├── parser.py       # Multi-format document parsing
-│   │   │   │   └── processor.py    # Ingestion pipeline orchestrator
+│   │   │   │   └── processor.py    # Ingestion pipeline + parent chunks
+│   │   │   ├── evaluation/
+│   │   │   │   ├── metrics.py      # RAGAS-inspired evaluation metrics
+│   │   │   │   └── runner.py       # Evaluation runner
 │   │   │   └── vectorstore/
 │   │   │       └── qdrant.py       # Qdrant client wrapper
 │   │   ├── models/
+│   │   │   ├── database.py         # SQLAlchemy models
+│   │   │   ├── db.py               # Async engine / session
 │   │   │   └── schemas.py          # Pydantic models
 │   │   └── services/
-│   │       ├── document_service.py
-│   │       └── chat_service.py
-│   ├── tests/
-│   ├── alembic/
+│   │       └── seed.py             # Default collection seeder
+│   ├── evaluate.py                 # CLI evaluation entry point
+│   ├── Dockerfile
 │   └── pyproject.toml
 ├── frontend/
 │   ├── app/                        # Next.js 15 App Router
 │   │   ├── layout.tsx
 │   │   ├── page.tsx
-│   │   ├── chat/
-│   │   ├── documents/
-│   │   └── settings/
+│   │   └── globals.css
 │   ├── components/
-│   │   ├── ui/                     # shadcn/ui components
 │   │   ├── chat/
-│   │   └── documents/
-│   ├── lib/
+│   │   │   ├── chat-panel.tsx
+│   │   │   ├── chat-input.tsx
+│   │   │   └── message.tsx
+│   │   ├── documents/
+│   │   │   └── upload-panel.tsx
+│   │   ├── collections/
+│   │   │   └── collection-selector.tsx
+│   │   ├── conversations/
+│   │   │   └── conversation-sidebar.tsx
+│   │   ├── analytics/
+│   │   │   └── stats-bar.tsx
+│   │   └── theme-toggle.tsx
+│   ├── lib/utils.ts
+│   ├── Dockerfile
 │   └── package.json
-├── docker-compose.yml
+├── docker-compose.yml              # Development infrastructure
+├── docker-compose.prod.yml         # Full production stack
 ├── .env.example
-├── .github/workflows/ci.yml
 └── README.md
 ```
-
----
-
-## Roadmap
-
-### Milestone 1 — Core Platform *(current)*
-- [x] Project setup and architecture
-- [ ] Semantic chunking engine
-- [ ] Hybrid search with Qdrant (dense + BM25)
-- [ ] Cross-encoder reranking
-- [ ] Streaming chat with citations
-- [ ] Document upload (PDF, DOCX, TXT, MD)
-- [ ] Basic chat UI with Next.js 15
-
-### Milestone 2 — Advanced Retrieval
-- [ ] Agentic query routing
-- [ ] HyDE for vocabulary-mismatched queries
-- [ ] Corrective RAG (self-reflective retrieval)
-- [ ] Parent-child chunk retrieval
-- [ ] Multi-document synthesis
-
-### Milestone 3 — Application Features
-- [ ] Collection management UI
-- [ ] Document viewer with chunk highlighting
-- [ ] Conversation history and export
-- [ ] Analytics dashboard
-- [ ] User authentication
-
-### Milestone 4 — Local & Enterprise
-- [ ] Ollama integration for fully local deployment
-- [ ] GPU-accelerated embeddings (RTX 3060 tested)
-- [ ] API key management
-- [ ] Batch document ingestion
-- [ ] Evaluation suite (RAGAS metrics)
 
 ---
 
@@ -289,23 +291,58 @@ All configuration is via environment variables. See [`.env.example`](.env.exampl
 |----------|---------|-------------|
 | `LLM_PROVIDER` | `openai` | `openai`, `anthropic`, `ollama` |
 | `LLM_MODEL` | `gpt-4o` | Model name for the provider |
-| `EMBEDDING_PROVIDER` | `openai` | `openai`, `local` (BGE-M3) |
+| `EMBEDDING_PROVIDER` | `openai` | `openai`, `local`, `ollama` |
+| `EMBEDDING_MODEL` | `text-embedding-3-large` | Embedding model name |
+| `OLLAMA_EMBEDDING_MODEL` | `bge-m3` | Ollama embedding model |
 | `QDRANT_URL` | `http://localhost:6333` | Qdrant connection URL |
-| `DATABASE_URL` | `postgresql://...` | PostgreSQL connection string |
+| `DATABASE_URL` | `postgresql+asyncpg://...` | PostgreSQL connection |
 | `REDIS_URL` | `redis://localhost:6379` | Redis connection URL |
+| `EMBEDDING_CACHE_TTL` | `86400` | Embedding cache TTL (seconds) |
+
+---
+
+## Evaluation
+
+Run the RAGAS-inspired evaluation pipeline against a JSON test set:
+
+```bash
+cd backend
+python evaluate.py test_set.json [collection_id]
+# Results saved to docs/eval/latest.json
+```
+
+Test set format:
+```json
+[
+  {
+    "query": "What is semantic chunking?",
+    "expected_answer": "Semantic chunking splits documents at topic boundaries...",
+    "expected_sources": ["doc1.pdf"]
+  }
+]
+```
+
+---
+
+## Roadmap
+
+- [x] **M1** — Core platform: PostgreSQL persistence, background ingestion, streaming chat with citations
+- [x] **M2** — Advanced retrieval: multi-hop, parent-child chunks, MMR diversity, evaluation pipeline
+- [x] **M3** — Application features: conversations, collections, analytics, dark/light theme
+- [x] **M4** — Deployment: Dockerfiles, API keys, batch ingestion, Redis cache, Ollama embedding support
 
 ---
 
 ## Contributing
 
-Contributions are welcome! Please read the [Contributing Guide](CONTRIBUTING.md) before submitting a PR.
+Contributions are welcome! Please open an issue first to discuss changes.
 
 ```bash
-# Backend tests
-cd backend && pytest
+# Backend lint + tests
+cd backend && ruff check . && pytest
 
 # Frontend lint + type check
-cd frontend && npm run lint && npm run typecheck
+cd frontend && npx eslint . && npx tsc --noEmit
 ```
 
 ---
