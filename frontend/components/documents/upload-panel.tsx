@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useRef } from "react";
-import { cn, uploadDocument } from "@/lib/utils";
+import { useState, useRef, useEffect } from "react";
+import { Trash2 } from "lucide-react";
+import { cn, uploadDocument, API_BASE } from "@/lib/utils";
 
 interface Document {
   id: string;
@@ -13,20 +14,38 @@ interface Document {
 export function UploadPanel() {
   const [documents, setDocuments] = useState<Document[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    fetch(`${API_BASE}/documents/`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((docs: Document[]) => setDocuments(docs))
+      .catch(() => {});
+  }, []);
 
   async function handleUpload(files: FileList | null) {
     if (!files) return;
     setUploading(true);
+    setError(null);
     for (const file of Array.from(files)) {
       try {
         const doc = await uploadDocument(file);
         setDocuments((prev) => [doc, ...prev]);
-      } catch {
-        // silent for now
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Upload failed");
       }
     }
     setUploading(false);
+  }
+
+  async function handleDelete(id: string) {
+    try {
+      await fetch(`${API_BASE}/documents/${id}`, { method: "DELETE" });
+      setDocuments((prev) => prev.filter((d) => d.id !== id));
+    } catch {
+      setError("Delete failed");
+    }
   }
 
   return (
@@ -54,6 +73,12 @@ export function UploadPanel() {
           className="hidden"
         />
       </div>
+      {error && (
+        <div className="mx-2 mt-2 rounded-md bg-red-500/10 px-3 py-2 text-xs text-red-400">
+          {error}
+          <button onClick={() => setError(null)} className="ml-2 underline">dismiss</button>
+        </div>
+      )}
       <div className="flex-1 overflow-y-auto p-2">
         {documents.length === 0 && (
           <p className="text-xs text-muted-foreground text-center py-8">
@@ -63,14 +88,23 @@ export function UploadPanel() {
         {documents.map((doc) => (
           <div
             key={doc.id}
-            className="rounded-lg p-3 mb-1 hover:bg-muted/50 transition-colors"
+            className="group rounded-lg p-3 mb-1 hover:bg-muted/50 transition-colors flex items-start justify-between"
           >
-            <p className="text-sm font-medium truncate">{doc.filename}</p>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              {doc.status === "ready"
-                ? `${doc.num_chunks} chunks`
-                : doc.status}
-            </p>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium truncate">{doc.filename}</p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                {doc.status === "ready"
+                  ? `${doc.num_chunks} chunks`
+                  : doc.status}
+              </p>
+            </div>
+            <button
+              onClick={() => handleDelete(doc.id)}
+              className="opacity-0 group-hover:opacity-100 p-1 text-muted-foreground hover:text-red-400 transition-opacity"
+              aria-label={`Delete ${doc.filename}`}
+            >
+              <Trash2 size={14} />
+            </button>
           </div>
         ))}
       </div>

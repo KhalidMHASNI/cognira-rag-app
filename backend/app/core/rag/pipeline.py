@@ -8,16 +8,10 @@ from collections.abc import AsyncGenerator
 from app.core.rag.generator import generate_stream, _build_sources
 from app.core.rag.retriever import retrieve
 from app.core.rag.router import route_query
-from app.models.schemas import ChatRequest, ChatResponse, RetrievedChunk, Source
+from app.models.schemas import ChatRequest, ChatResponse
 
 
-async def query_stream(
-    request: ChatRequest,
-) -> AsyncGenerator[dict, None]:
-    """Full RAG pipeline with streaming output.
-
-    Yields dicts: {"type": "sources", "data": [...]} then {"type": "token", "data": "..."}
-    """
+async def query_stream(request: ChatRequest) -> AsyncGenerator[dict, None]:
     route = await route_query(request.query)
 
     chunks = await retrieve(
@@ -30,12 +24,11 @@ async def query_stream(
     yield {"type": "sources", "data": [s.model_dump() for s in sources]}
     yield {"type": "route", "data": route.value}
 
-    async for token in generate_stream(request.query, chunks):
+    async for token in generate_stream(request.query, chunks, history=request.history):
         yield {"type": "token", "data": token}
 
 
 async def query(request: ChatRequest) -> ChatResponse:
-    """Full RAG pipeline, non-streaming."""
     route = await route_query(request.query)
 
     chunks = await retrieve(
@@ -47,7 +40,7 @@ async def query(request: ChatRequest) -> ChatResponse:
     sources = _build_sources(chunks)
 
     tokens: list[str] = []
-    async for token in generate_stream(request.query, chunks):
+    async for token in generate_stream(request.query, chunks, history=request.history):
         tokens.append(token)
 
     return ChatResponse(

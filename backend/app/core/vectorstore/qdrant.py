@@ -141,3 +141,30 @@ async def hybrid_search(
         )
 
     return retrieved
+
+
+async def delete_document_vectors(collection_id: str, document_id: str) -> None:
+    client = await get_client()
+    collections = await client.get_collections()
+    names = [c.name for c in collections.collections]
+    if collection_id not in names:
+        return
+    await client.delete(
+        collection_name=collection_id,
+        points_selector=models.FilterSelector(
+            filter=models.Filter(
+                must=[
+                    models.FieldCondition(
+                        key="document_id",
+                        match=models.MatchValue(value=document_id),
+                    )
+                ]
+            )
+        ),
+    )
+
+
+async def collection_exists(collection_id: str) -> bool:
+    client = await get_client()
+    collections = await client.get_collections()
+    return collection_id in [c.name for c in collections.collections]
