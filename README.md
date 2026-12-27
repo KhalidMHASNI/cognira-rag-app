@@ -2,10 +2,11 @@
   <img src="docs/assets/cognira-banner.svg" alt="Cognira" width="600"/>
 </p>
 
-<h1 align="center">Cognira</h1>
+<h1 align="center">Cognira · بصيرة</h1>
 
 <p align="center">
-  <strong>Intelligent RAG Platform — Ask your documents anything</strong>
+  <strong>Intelligent RAG Platform — Ask your documents anything</strong><br/>
+  <sub>منصة ذكية للبحث والاسترجاع المعزز بالذكاء الاصطناعي</sub>
 </p>
 
 <p align="center">
