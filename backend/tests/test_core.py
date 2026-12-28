@@ -1,16 +1,11 @@
-import inspect
 import subprocess
 import sys
-from types import SimpleNamespace
-
-import pytest
 
 from app import cli
-from app.api.routes import collections, documents
 from app.core.rag.chunking import semantic_chunk
 from app.core.rag.router import route_query
 from app.main import app
-from app.models.schemas import CollectionCreate, QueryRoute
+from app.models.schemas import QueryRoute
 
 
 async def test_health_route_is_registered():
@@ -55,83 +50,10 @@ def test_sparse_vector_is_stable_across_processes():
     assert len(outputs) == 1
 
 
-async def test_create_collection_has_id_before_vector_store(monkeypatch):
-    seen = []
-
-    async def ensure(collection_id):
-        seen.append(collection_id)
-
-    class FakeSession:
-        def add(self, model):
-            self.model = model
-
-        async def flush(self):
-            self.model.id = "new-id"
-
-        async def commit(self):
-            self.model.created_at = "2026-01-01T00:00:00"
-
-    monkeypatch.setattr(collections, "ensure_collection", ensure)
-    result = await collections.create_collection(CollectionCreate(name="n"), FakeSession())
-    assert seen == ["new-id"]
-    assert result.id == "new-id"
-
-
-async def test_cli_ingests_with_the_real_signature(monkeypatch, tmp_path):
-    calls = []
-    signature = inspect.signature(documents._run_ingestion)
-
-    async def run(*args):
-        calls.append(signature.bind(*args).arguments)
-
-    async def noop(*args):
-        pass
-
-    class FakeSession:
-        async def __aenter__(self):
-            return SimpleNamespace(add=lambda doc: None, commit=noop)
-
-        async def __aexit__(self, *exc):
-            pass
-
-    monkeypatch.setattr("app.models.db.init_db", noop)
-    monkeypatch.setattr("app.models.db.async_session", FakeSession)
-    monkeypatch.setattr("app.core.vectorstore.qdrant.ensure_collection", noop)
-    monkeypatch.setattr("app.services.seed.seed_default_collection", noop)
-    monkeypatch.setattr(documents, "_run_ingestion", run)
-    monkeypatch.setattr(cli.settings, "upload_dir", str(tmp_path / "uploads"))
-    source = tmp_path / "docs"
-    source.mkdir()
-    (source / "a.txt").write_text("hello")
-
-    await cli.ingest_directory(str(source))
-
-    assert calls[0]["filename"] == "a.txt"
-    assert calls[0]["collection_id"] == "default"
-
-
-async def test_failed_ingestion_is_recorded(monkeypatch):
-    doc = SimpleNamespace(status="processing", num_chunks=0)
-
-    async def broken(*args):
-        raise ConnectionError("no embedding server")
-
-    class FakeSession:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *exc):
-            pass
-
-        async def get(self, model, doc_id):
-            return doc
-
-        async def commit(self):
-            pass
-
-    monkeypatch.setattr(documents, "ingest_document", broken)
-    monkeypatch.setattr("app.models.db.async_session", FakeSession)
-
-    with pytest.raises(ConnectionError):
-        await documents._run_ingestion("id", "a.txt", "text/plain", "a.txt", "default")
-    assert doc.status == "failed"
+async def test_cli_ingests_a_directory(tmp_path, capsys):
+    (tmp_path / "a.txt").write_text("The notice period is three months.", encoding="utf-8")
+    (tmp_path / "skip.exe").write_text("x")
+    await cli.ingest_directory(str(tmp_path))
+    assert "[1/1] a.txt: ready" in capsys.readouterr().out
+    await cli.reindex()
+    assert "[1/1] a.txt: ready" in capsys.readouterr().out

@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -57,11 +58,20 @@ class ChatMessage(BaseModel):
     sources: list[Source] = []
 
 
+class DocumentRef(BaseModel):
+    id: str
+    filename: str
+
+
 class ChatRequest(BaseModel):
-    query: str
+    query: str = Field(min_length=1, max_length=8000)
     collection_id: str = "default"
     conversation_id: str | None = None
     history: list[ChatMessage] = []
+    # limit the answer to these documents, empty means the whole collection
+    document_ids: list[str] = Field(default=[], max_length=50)
+    mode: Literal["ask", "compare"] = "ask"
+    focus: str = Field(default="", max_length=1000)  # what to compare
 
 
 class Source(BaseModel):
@@ -84,7 +94,7 @@ class ChatResponse(BaseModel):
 
 
 class CollectionCreate(BaseModel):
-    name: str
+    name: str = Field(min_length=1, max_length=255)
     description: str = ""
 
 
@@ -93,6 +103,9 @@ class Collection(BaseModel):
     name: str
     description: str = ""
     document_count: int = 0
+    is_team: bool = False
+    is_shared: bool = False
+    can_manage: bool = False
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 

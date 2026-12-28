@@ -12,5 +12,5 @@ async def seed_default_collection() -> None:
     async with async_session() as session:
         result = await session.execute(select(Collection).where(Collection.id == "default"))
         if result.scalar_one_or_none() is None:
-            session.add(Collection(id="default", name="Default", description="Default collection"))
+            session.add(Collection(id="default", name="Team library", is_team=True))
             await session.commit()

@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import re
 import zlib
 
 from qdrant_client import AsyncQdrantClient, models
 
 from app.config import settings
-from app.core.rag.embeddings import get_embedding_provider
 from app.models.schemas import Chunk, RetrievedChunk
 
 log = logging.getLogger(__name__)
 
 _client: AsyncQdrantClient | None = None
+_creating = asyncio.Lock()  # two first documents may arrive together
 
 
 async def get_client() -> AsyncQdrantClient:
@@ -26,17 +28,15 @@ async def get_client() -> AsyncQdrantClient:
     return _client
 
 
-async def ensure_collection(collection_id: str) -> None:
+async def _ensure_collection(collection_id: str, size: int) -> None:
+    """Created with the first document, when the size of the model's vectors is known."""
     client = await get_client()
-    provider = get_embedding_provider()
-    collections = await client.get_collections()
-    names = [c.name for c in collections.collections]
-    if collection_id not in names:
+    if not await client.collection_exists(collection_id):
         await client.create_collection(
             collection_name=collection_id,
             vectors_config={
                 "dense": models.VectorParams(
-                    size=provider.dimension, distance=models.Distance.COSINE
+                    size=size, distance=models.Distance.COSINE
                 )
             },
             sparse_vectors_config={
@@ -52,11 +52,12 @@ async def upsert_chunks(chunks: list[Chunk], embeddings: list[list[float]]) -> N
         return
     client = await get_client()
     collection_id = chunks[0].collection_id
-    await ensure_collection(collection_id)
+    async with _creating:
+        await _ensure_collection(collection_id, len(embeddings[0]))
 
     # build sparse vectors from token overlap (BM25-style via Qdrant's built-in IDF)
     points = []
-    for chunk, dense_emb in zip(chunks, embeddings):
+    for chunk, dense_emb in zip(chunks, embeddings, strict=True):
         # simple term-frequency sparse vector
         sparse_indices, sparse_values = _build_sparse_vector(chunk.content)
         points.append(
@@ -86,7 +87,7 @@ async def upsert_chunks(chunks: list[Chunk], embeddings: list[list[float]]) -> N
 
 def _build_sparse_vector(text: str) -> tuple[list[int], list[float]]:
     """Build a simple sparse vector from term frequencies."""
-    tokens = text.lower().split()
+    tokens = re.findall(r"\w+", text.lower())
     freq: dict[int, float] = {}
     for token in tokens:
         # not hash(): it is salted per process, so stored vectors would stop matching queries
@@ -102,11 +103,20 @@ async def hybrid_search(
     query_embedding: list[float],
     collection_id: str,
     top_k: int = 20,
+    document_ids: list[str] | None = None,
 ) -> list[RetrievedChunk]:
     """Hybrid search: dense + sparse with Reciprocal Rank Fusion."""
     client = await get_client()
 
     sparse_indices, sparse_values = _build_sparse_vector(query)
+
+    # search the small chunks only, their larger parents are added after ranking
+    only = models.Filter(
+        must_not=[models.IsNullCondition(is_null=models.PayloadField(key="parent_id"))],
+        must=[
+            models.FieldCondition(key="document_id", match=models.MatchAny(any=document_ids))
+        ] if document_ids else None,
+    )
 
     # prefetch both dense and sparse results
     results = await client.query_points(
@@ -115,11 +125,13 @@ async def hybrid_search(
             models.Prefetch(
                 query=query_embedding,
                 using="dense",
+                filter=only,
                 limit=top_k,
             ),
             models.Prefetch(
                 query=models.SparseVector(indices=sparse_indices, values=sparse_values),
                 using="sparse",
+                filter=only,
                 limit=top_k,
             ),
         ],
@@ -153,29 +165,23 @@ async def hybrid_search(
 
 async def delete_document_vectors(collection_id: str, document_id: str) -> None:
     client = await get_client()
-    collections = await client.get_collections()
-    names = [c.name for c in collections.collections]
-    if collection_id not in names:
+    if not await client.collection_exists(collection_id):
         return
+    match = models.FieldCondition(key="document_id", match=models.MatchValue(value=document_id))
     await client.delete(
         collection_name=collection_id,
-        points_selector=models.FilterSelector(
-            filter=models.Filter(
-                must=[
-                    models.FieldCondition(
-                        key="document_id",
-                        match=models.MatchValue(value=document_id),
-                    )
-                ]
-            )
-        ),
+        points_selector=models.FilterSelector(filter=models.Filter(must=[match])),
     )
 
 
-async def collection_exists(collection_id: str) -> bool:
+async def delete_collection_vectors(collection_id: str) -> None:
     client = await get_client()
-    collections = await client.get_collections()
-    return collection_id in [c.name for c in collections.collections]
+    if await client.collection_exists(collection_id):
+        await client.delete_collection(collection_id)
+
+
+async def collection_exists(collection_id: str) -> bool:
+    return await (await get_client()).collection_exists(collection_id)
 
 
 async def get_point_by_id(collection_id: str, point_id: str) -> str | None:

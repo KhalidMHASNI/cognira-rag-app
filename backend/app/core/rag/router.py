@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from app.config import settings
+from app.core import llm
 from app.models.schemas import QueryRoute
 
 log = logging.getLogger(__name__)
@@ -51,17 +51,7 @@ async def _llm_route(query: str) -> QueryRoute:
         f"\nQuery: {query}\n\nCategory (one word):"
     )
     try:
-        if settings.llm_provider == "openai":
-            from openai import AsyncOpenAI
-            client = AsyncOpenAI(api_key=settings.openai_api_key)
-            resp = await client.chat.completions.create(
-                model=settings.llm_model,
-                messages=[{"role": "user", "content": prompt}],
-                max_tokens=10,
-            )
-            result = (resp.choices[0].message.content or "").strip().upper()
-        else:
-            return QueryRoute.COMPLEX
+        result = (await llm.complete(prompt, max_tokens=10)).upper()
         if result in {"SIMPLE", "COMPLEX", "HYDE", "MULTI_HOP"}:
             return QueryRoute(result.lower())
     except Exception:

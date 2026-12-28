@@ -7,7 +7,8 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.database import Conversation, Document, Message
+from app.core.auth import current_user, open_collection
+from app.models.database import Conversation, Document, Message, User
 from app.models.db import get_db
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
@@ -24,8 +25,10 @@ class CollectionStats(BaseModel):
 @router.get("/{collection_id}", response_model=CollectionStats)
 async def get_analytics(
     collection_id: str,
+    user: User = Depends(current_user),
     db: AsyncSession = Depends(get_db),
 ) -> CollectionStats:
+    await open_collection(db, user, collection_id)
     doc_result = await db.execute(
         select(
             func.count(Document.id),

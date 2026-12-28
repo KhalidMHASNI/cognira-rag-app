@@ -19,7 +19,7 @@ class TextChunk:
 def _split_sentences(text: str) -> list[tuple[str, int]]:
     """Split text into sentences with their start positions."""
     sentences: list[tuple[str, int]] = []
-    for m in re.finditer(r"[^.!?\n]+[.!?\n]*", text):
+    for m in re.finditer(r"[^.!?؟\n]+[.!?؟\n]*", text):
         s = m.group().strip()
         if s:
             sentences.append((s, m.start()))

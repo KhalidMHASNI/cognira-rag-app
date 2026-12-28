@@ -1,70 +1,93 @@
-"""Multi-format document parser — PDF, DOCX, TXT, Markdown, HTML, CSV."""
+"""Turn an uploaded file into text, and remember where each page starts."""
 
 from __future__ import annotations
 
+import csv
+import logging
 from pathlib import Path
 
+from app.config import settings
 
-async def parse_document(file_path: str, content_type: str) -> tuple[str, dict]:
-    """Parse a document and return (text, metadata)."""
+log = logging.getLogger(__name__)
+
+IMAGES = {".png", ".jpg", ".jpeg", ".tif", ".tiff"}
+PAGED = {".pdf"} | IMAGES
+SUPPORTED_EXTENSIONS = PAGED | {".docx", ".txt", ".md", ".csv", ".html"}
+
+# a page with less text than this is treated as a scan
+MIN_PAGE_TEXT = 20
+
+
+def parse_document(file_path: str | Path) -> tuple[str, list[int]]:
+    """Return the text and the offset of every page in it. Unpaged formats have no offsets.
+
+    Blocking and possibly slow: call it in a thread.
+    """
     path = Path(file_path)
-    metadata: dict = {"filename": path.name}
-
-    if content_type == "application/pdf" or path.suffix == ".pdf":
-        return _parse_pdf(path, metadata)
-    elif content_type in {
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "application/msword",
-    } or path.suffix in {".docx", ".doc"}:
-        return _parse_docx(path, metadata)
-    elif path.suffix == ".csv":
-        return _parse_csv(path, metadata)
-    else:
-        return _parse_text(path, metadata)
+    suffix = path.suffix.lower()
+    if suffix in PAGED:
+        return _parse_pages(path)
+    if suffix == ".docx":
+        return _parse_docx(path), []
+    if suffix == ".csv":
+        return _parse_csv(path), []
+    if suffix == ".html":
+        return _parse_html(path), []
+    return path.read_text(encoding="utf-8-sig", errors="replace"), []
 
 
-def _parse_pdf(path: Path, metadata: dict) -> tuple[str, dict]:
-    import fitz
+def _parse_pages(path: Path) -> tuple[str, list[int]]:
+    import pymupdf
 
-    doc = fitz.open(str(path))
-    metadata["page_count"] = len(doc)
-    pages = []
-    for i, page in enumerate(doc):
-        text = page.get_text()
-        if text.strip():
-            pages.append(f"[Page {i + 1}]\n{text}")
-    doc.close()
-    return "\n\n".join(pages), metadata
+    text = ""
+    starts: list[int] = []
+    with pymupdf.open(path) as doc:
+        for page in doc:
+            starts.append(len(text))
+            content = page.get_text()
+            if len(content.strip()) < MIN_PAGE_TEXT:
+                content = _recognize(page) or content
+            text += content.strip() + "\n\n"
+    return text, starts
 
 
-def _parse_docx(path: Path, metadata: dict) -> tuple[str, dict]:
+def _recognize(page) -> str:
+    """Read a scanned page. Needs the Tesseract language files, see the Dockerfile."""
+    try:
+        recognized = page.get_textpage_ocr(language=settings.ocr_languages, dpi=300, full=True)
+        return page.get_text(textpage=recognized)
+    except RuntimeError:
+        log.exception("Text recognition failed on page %s", page.number + 1)
+        return ""
+
+
+def _parse_docx(path: Path) -> str:
     from docx import Document
+    from docx.table import Table
 
-    doc = Document(str(path))
-    paragraphs = [p.text for p in doc.paragraphs if p.text.strip()]
-    metadata["paragraph_count"] = len(paragraphs)
-    return "\n\n".join(paragraphs), metadata
+    blocks = []
+    for block in Document(str(path)).iter_inner_content():
+        if isinstance(block, Table):
+            blocks += [" | ".join(cell.text.strip() for cell in row.cells) for row in block.rows]
+        elif block.text.strip():
+            blocks.append(block.text)
+    return "\n\n".join(blocks)
 
 
-def _parse_csv(path: Path, metadata: dict) -> tuple[str, dict]:
-    import csv
-
-    with open(path, newline="", encoding="utf-8") as f:
-        reader = csv.reader(f)
-        rows = list(reader)
-    metadata["row_count"] = len(rows) - 1
-    # convert rows to readable text
+def _parse_csv(path: Path) -> str:
+    with open(path, newline="", encoding="utf-8-sig", errors="replace") as f:
+        rows = list(csv.reader(f))
     if not rows:
-        return "", metadata
+        return ""
     headers = rows[0]
-    lines = []
-    for row in rows[1:]:
-        pairs = [f"{h}: {v}" for h, v in zip(headers, row) if v.strip()]
-        lines.append("; ".join(pairs))
-    return "\n".join(lines), metadata
+    return "\n".join(
+        "; ".join(f"{h}: {v}" for h, v in zip(headers, row, strict=False) if v.strip())
+        for row in rows[1:]
+    )
 
 
-def _parse_text(path: Path, metadata: dict) -> tuple[str, dict]:
-    text = path.read_text(encoding="utf-8", errors="replace")
-    metadata["char_count"] = len(text)
-    return text, metadata
+def _parse_html(path: Path) -> str:
+    import pymupdf
+
+    with pymupdf.open(path) as doc:
+        return "\n".join(page.get_text() for page in doc)

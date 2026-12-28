@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
+
+from app.config import settings
 from app.models.schemas import RetrievedChunk
 
 _model = None
@@ -11,7 +14,7 @@ def _get_cross_encoder():
     global _model
     if _model is None:
         from sentence_transformers import CrossEncoder
-        _model = CrossEncoder("cross-encoder/ms-marco-MiniLM-L-12-v2", max_length=512)
+        _model = CrossEncoder(settings.rerank_model, max_length=512)
     return _model
 
 
@@ -23,11 +26,11 @@ async def rerank(
     if not chunks:
         return []
 
-    model = _get_cross_encoder()
+    # in a thread: scoring takes seconds and would block every other request
     pairs = [(query, c.chunk.content) for c in chunks]
-    scores = model.predict(pairs)
+    scores = await asyncio.to_thread(lambda: _get_cross_encoder().predict(pairs))
 
-    for chunk, score in zip(chunks, scores):
+    for chunk, score in zip(chunks, scores, strict=True):
         chunk.score = float(score)
 
     ranked = sorted(chunks, key=lambda c: c.score, reverse=True)

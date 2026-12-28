@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 
-from app.config import settings
+from app.core import llm
 
 log = logging.getLogger(__name__)
 
@@ -114,16 +114,7 @@ async def evaluate_context_precision(query: str, contexts: list[str]) -> float:
 
 async def _llm_score(prompt: str) -> float:
     try:
-        if settings.llm_provider == "openai":
-            from openai import AsyncOpenAI
-            client = AsyncOpenAI(api_key=settings.openai_api_key)
-            resp = await client.chat.completions.create(
-                model=settings.llm_model,
-                messages=[{"role": "user", "content": prompt}],
-                max_tokens=10,
-            )
-            text = (resp.choices[0].message.content or "0").strip()
-            return max(0.0, min(1.0, float(text)))
+        return max(0.0, min(1.0, float(await llm.complete(prompt, max_tokens=10))))
     except Exception:
         log.exception("LLM scoring failed, using the neutral score 0.5")
     return 0.5

@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
+from itertools import pairwise
 
 from app.config import settings
 from app.core.ingestion.parser import parse_document
 from app.core.rag.chunking import semantic_chunk
 from app.core.rag.embeddings import get_embedding_provider
-from app.core.vectorstore.qdrant import upsert_chunks
+from app.core.vectorstore.qdrant import delete_document_vectors, upsert_chunks
 from app.models.schemas import Chunk, DocumentMetadata
 
 
@@ -67,30 +69,34 @@ async def ingest_document(
 ) -> DocumentMetadata:
     provider = get_embedding_provider()
 
-    text, file_metadata = await parse_document(file_path, document.content_type)
+    text, page_starts = await asyncio.to_thread(parse_document, file_path)
     if not text.strip():
         document.status = "empty"
         return document
 
-    text_chunks = await semantic_chunk(text=text, embed_fn=provider.embed)
-
-    child_chunks = [
-        Chunk(
-            document_id=document.id,
-            collection_id=document.collection_id,
-            content=tc.content,
-            metadata={**file_metadata, "filename": document.filename},
-            chunk_index=tc.index,
-            start_char=tc.start_char,
-            end_char=tc.end_char,
-        )
-        for tc in text_chunks
-    ]
+    # page by page, so a passage never spans two pages and its citation is exact
+    starts = page_starts or [0]
+    child_chunks: list[Chunk] = []
+    for number, (start, end) in enumerate(pairwise([*starts, len(text)]), 1):
+        for tc in await semantic_chunk(text=text[start:end], embed_fn=provider.embed):
+            if not tc.content:
+                continue
+            child_chunks.append(Chunk(
+                document_id=document.id,
+                collection_id=document.collection_id,
+                content=tc.content,
+                metadata={"filename": document.filename, "page": number if page_starts else None},
+                chunk_index=len(child_chunks),
+                start_char=start + tc.start_char,
+                end_char=start + tc.end_char,
+            ))
 
     parent_chunks = _build_parent_chunks(text, child_chunks, settings.parent_chunk_size)
 
     all_chunks = child_chunks + parent_chunks
     embeddings = await provider.embed([c.content for c in all_chunks])
+    # an interrupted earlier attempt may have stored part of the document
+    await delete_document_vectors(document.collection_id, document.id)
     await upsert_chunks(all_chunks, embeddings)
 
     document.num_chunks = len(child_chunks)

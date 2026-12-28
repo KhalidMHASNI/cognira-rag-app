@@ -1,29 +1,40 @@
-"""Cognira — Intelligent RAG Platform."""
+"""Cognira API."""
 
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import analytics, chat, collections, conversations, documents, keys
+from app.api.routes import (
+    analytics,
+    auth,
+    chat,
+    collections,
+    conversations,
+    documents,
+    keys,
+    status,
+)
 from app.config import settings
+from app.core.auth import announce_first_admin
+from app.core.ingestion.storage import resume_interrupted
+from app.models.db import async_session, init_db
+from app.services.seed import seed_default_collection
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    from app.core.vectorstore.qdrant import ensure_collection
-    from app.models.db import init_db
-    from app.services.seed import seed_default_collection
-
     await init_db()
-    await ensure_collection("default")
     await seed_default_collection()
+    async with async_session() as db:
+        await announce_first_admin(db)
+    await resume_interrupted()
     yield
 
 
 app = FastAPI(
     title="Cognira",
-    description="Intelligent RAG Platform — Ask your documents anything",
+    description="Ask your documents anything",
     version="0.1.0",
     lifespan=lifespan,
 )
@@ -36,6 +47,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth.router, prefix="/api")
+app.include_router(status.router, prefix="/api")
 app.include_router(chat.router, prefix="/api")
 app.include_router(documents.router, prefix="/api")
 app.include_router(collections.router, prefix="/api")

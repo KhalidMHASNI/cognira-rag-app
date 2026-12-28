@@ -7,6 +7,7 @@ import logging
 import numpy as np
 
 from app.config import settings
+from app.core import llm
 from app.core.rag.embeddings import get_embedding_provider
 from app.core.rag.reranker import rerank
 from app.core.vectorstore.qdrant import collection_exists, get_point_by_id, hybrid_search
@@ -19,6 +20,7 @@ async def retrieve(
     query: str,
     collection_id: str,
     route: QueryRoute = QueryRoute.SIMPLE,
+    document_ids: list[str] | None = None,
 ) -> list[RetrievedChunk]:
     if not await collection_exists(collection_id):
         return []
@@ -26,14 +28,15 @@ async def retrieve(
     provider = get_embedding_provider()
 
     if route == QueryRoute.HYDE:
-        chunks = await _retrieve_with_hyde(query, collection_id, provider)
+        chunks = await _retrieve_with_hyde(query, collection_id, provider, document_ids)
     elif route == QueryRoute.MULTI_HOP:
-        chunks = await _retrieve_multi_hop(query, collection_id, provider)
+        chunks = await _retrieve_multi_hop(query, collection_id, provider, document_ids)
     else:
         query_embedding = await provider.embed_query(query)
         chunks = await hybrid_search(
             query=query, query_embedding=query_embedding,
             collection_id=collection_id, top_k=settings.retrieval_top_k,
+            document_ids=document_ids,
         )
 
     if not chunks:
@@ -46,7 +49,7 @@ async def retrieve(
     reranked = await rerank(query, chunks, top_n=top_n)
 
     if reranked and reranked[0].score < settings.similarity_threshold:
-        corrected = await _corrective_retrieve(query, collection_id, provider)
+        corrected = await _corrective_retrieve(query, collection_id, provider, document_ids)
         if corrected and corrected[0].score > reranked[0].score:
             reranked = corrected
 
@@ -56,16 +59,21 @@ async def retrieve(
     return reranked
 
 
-async def _retrieve_with_hyde(query: str, collection_id: str, provider) -> list[RetrievedChunk]:
+async def _retrieve_with_hyde(
+    query: str, collection_id: str, provider, document_ids: list[str] | None
+) -> list[RetrievedChunk]:
     hypothetical = await _generate_hypothetical(query)
     hypo_embedding = await provider.embed_query(hypothetical)
     return await hybrid_search(
         query=query, query_embedding=hypo_embedding,
         collection_id=collection_id, top_k=settings.retrieval_top_k,
+        document_ids=document_ids,
     )
 
 
-async def _retrieve_multi_hop(query: str, collection_id: str, provider) -> list[RetrievedChunk]:
+async def _retrieve_multi_hop(
+    query: str, collection_id: str, provider, document_ids: list[str] | None
+) -> list[RetrievedChunk]:
     sub_queries = await _decompose_query(query)
     all_chunks: dict[str, RetrievedChunk] = {}
     for sq in sub_queries:
@@ -73,6 +81,7 @@ async def _retrieve_multi_hop(query: str, collection_id: str, provider) -> list[
         results = await hybrid_search(
             query=sq, query_embedding=emb,
             collection_id=collection_id, top_k=settings.retrieval_top_k // 2,
+            document_ids=document_ids,
         )
         for rc in results:
             if rc.chunk.id not in all_chunks or rc.score > all_chunks[rc.chunk.id].score:
@@ -87,17 +96,10 @@ async def _decompose_query(query: str) -> list[str]:
         f"Question: {query}\n\nSub-questions:"
     )
     try:
-        if settings.llm_provider == "openai":
-            from openai import AsyncOpenAI
-            client = AsyncOpenAI(api_key=settings.openai_api_key)
-            resp = await client.chat.completions.create(
-                model=settings.llm_model,
-                messages=[{"role": "user", "content": prompt}],
-                max_tokens=200,
-            )
-            text = resp.choices[0].message.content or query
-            subs = [line.strip().lstrip("0123456789.-) ") for line in text.strip().splitlines() if line.strip()]
-            return subs[:3] if subs else [query]
+        text = await llm.complete(prompt)
+        subs = [line.strip().lstrip("0123456789.-) ") for line in text.splitlines() if line.strip()]
+        if subs:
+            return subs[:3]
     except Exception:
         log.exception("LLM query decomposition failed, splitting on punctuation")
     parts = query.replace("?", "?\n").split("\n")
@@ -105,13 +107,22 @@ async def _decompose_query(query: str) -> list[str]:
 
 
 async def _resolve_parents(chunks: list[RetrievedChunk], collection_id: str) -> list[RetrievedChunk]:
+    """Give the model the wider passage, and keep the matching part as the quote to show."""
+    resolved = []
+    seen: set[str] = set()
     for rc in chunks:
-        if rc.chunk.parent_id:
-            parent_content = await get_point_by_id(collection_id, rc.chunk.parent_id)
+        parent_id = rc.chunk.parent_id
+        if parent_id:
+            if parent_id in seen:
+                continue
+            seen.add(parent_id)
+            parent_content = await get_point_by_id(collection_id, parent_id)
             if parent_content:
+                rc.chunk.metadata["quote"] = rc.chunk.content
                 rc.chunk.content = parent_content
                 rc.retrieval_method = "parent_child"
-    return chunks
+        resolved.append(rc)
+    return resolved
 
 
 async def _mmr_filter(chunks: list[RetrievedChunk], provider) -> list[RetrievedChunk]:
@@ -152,42 +163,22 @@ async def _generate_hypothetical(query: str) -> str:
         "Write as if you are quoting from a reference document.\n\n"
         f"Question: {query}\n\nAnswer:"
     )
-    if settings.llm_provider == "openai":
-        from openai import AsyncOpenAI
-        client = AsyncOpenAI(api_key=settings.openai_api_key)
-        resp = await client.chat.completions.create(
-            model=settings.llm_model,
-            messages=[{"role": "user", "content": prompt}],
-            max_tokens=200,
-        )
-        return resp.choices[0].message.content or query
-    elif settings.llm_provider == "anthropic":
-        from anthropic import AsyncAnthropic
-        client = AsyncAnthropic(api_key=settings.anthropic_api_key)
-        resp = await client.messages.create(
-            model=settings.llm_model, max_tokens=200,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        return resp.content[0].text if resp.content else query
-    elif settings.llm_provider == "ollama":
-        import httpx
-        async with httpx.AsyncClient() as client:
-            resp = await client.post(
-                f"{settings.ollama_base_url}/api/chat",
-                json={"model": settings.llm_model, "messages": [{"role": "user", "content": prompt}], "stream": False},
-                timeout=30.0,
-            )
-            return resp.json().get("message", {}).get("content", query)
-    return query
+    try:
+        return await llm.complete(prompt) or query
+    except Exception:
+        log.exception("Writing a hypothetical answer failed, searching with the question")
+        return query
 
 
-async def _corrective_retrieve(query: str, collection_id: str, provider) -> list[RetrievedChunk]:
+async def _corrective_retrieve(
+    query: str, collection_id: str, provider, document_ids: list[str] | None
+) -> list[RetrievedChunk]:
     rewritten = await _rewrite_query(query)
-    log.info("Corrective RAG: '%s' → '%s'", query, rewritten)
     embedding = await provider.embed_query(rewritten)
     chunks = await hybrid_search(
         query=rewritten, query_embedding=embedding,
         collection_id=collection_id, top_k=settings.retrieval_top_k,
+        document_ids=document_ids,
     )
     return await rerank(query, chunks, top_n=settings.rerank_top_n)
 
@@ -198,13 +189,8 @@ async def _rewrite_query(query: str) -> str:
         "relevant document passages. Output only the rewritten query.\n\n"
         f"Original: {query}\n\nRewritten:"
     )
-    if settings.llm_provider == "openai":
-        from openai import AsyncOpenAI
-        client = AsyncOpenAI(api_key=settings.openai_api_key)
-        resp = await client.chat.completions.create(
-            model=settings.llm_model,
-            messages=[{"role": "user", "content": prompt}],
-            max_tokens=100,
-        )
-        return resp.choices[0].message.content or query
-    return f"{query} definition explanation details"
+    try:
+        return await llm.complete(prompt, max_tokens=100) or query
+    except Exception:
+        log.exception("Rewriting the query failed, searching with the original")
+        return query
