@@ -44,6 +44,13 @@ export interface ConversationDetail {
   messages: { id: string; role: string; content: string; sources: Source[]; created_at: string }[];
 }
 
+export interface DocumentItem {
+  id: string;
+  filename: string;
+  status: string;
+  num_chunks: number;
+}
+
 export interface CollectionItem {
   id: string;
   name: string;

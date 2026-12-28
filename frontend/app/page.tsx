@@ -1,22 +1,31 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { ChatPanel } from "@/components/chat/chat-panel";
 import { UploadPanel } from "@/components/documents/upload-panel";
 import { ConversationSidebar } from "@/components/conversations/conversation-sidebar";
 import { CollectionSelector } from "@/components/collections/collection-selector";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { StatsBar } from "@/components/analytics/stats-bar";
-import type { ChatMessage, ConversationDetail, CollectionStats } from "@/lib/utils";
-import { API_BASE } from "@/lib/utils";
-import { Menu, X } from "lucide-react";
+import { Star } from "@/components/zellij";
+import type { ChatMessage, ConversationDetail, CollectionStats, DocumentItem } from "@/lib/utils";
+import { API_BASE, cn } from "@/lib/utils";
+import { PanelLeft, SquarePen } from "lucide-react";
 
 export default function Home() {
   const [collectionId, setCollectionId] = useState("default");
   const [conversationId, setConversationId] = useState<string | undefined>();
   const [loadedMessages, setLoadedMessages] = useState<ChatMessage[]>([]);
+  const [session, setSession] = useState(0); // remounts the chat when another conversation opens
+  const [savedVersion, setSavedVersion] = useState(0);
+  const [documents, setDocuments] = useState<DocumentItem[]>([]);
+  const [docsVersion, setDocsVersion] = useState(0);
   const [stats, setStats] = useState<CollectionStats | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [railOpen, setRailOpen] = useState<boolean | null>(null); // null: open on desktop, closed on phones
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const reloadDocuments = useCallback(() => setDocsVersion((v) => v + 1), []);
+  const closeRailOnPhone = () => setRailOpen((open) => (window.innerWidth < 768 ? null : open));
 
   const loadConversation = useCallback(async (id: string) => {
     try {
@@ -32,61 +41,114 @@ export default function Home() {
           sources: m.sources,
         })),
       );
+      setSession((s) => s + 1);
+      closeRailOnPhone();
     } catch {}
   }, []);
 
   const handleNewConversation = useCallback(() => {
     setConversationId(undefined);
     setLoadedMessages([]);
+    setSession((s) => s + 1);
+    closeRailOnPhone();
+  }, []);
+
+  const handleSaved = useCallback((id: string) => {
+    setConversationId(id);
+    setSavedVersion((v) => v + 1);
   }, []);
 
   useEffect(() => {
+    let live = true;
+    fetch(`${API_BASE}/documents?collection_id=${collectionId}`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((docs) => live && setDocuments(docs))
+      .catch(() => {});
     fetch(`${API_BASE}/analytics/${collectionId}`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((s) => setStats(s))
+      .then((s) => live && setStats(s))
       .catch(() => {});
-  }, [collectionId]);
+    return () => { live = false; };
+  }, [collectionId, docsVersion]);
+
+  const processing = documents.some((d) => d.status === "processing");
+  useEffect(() => {
+    if (!processing) return;
+    const timer = setInterval(reloadDocuments, 3000);
+    return () => clearInterval(timer);
+  }, [processing, reloadDocuments]);
 
   return (
-    <div className="flex h-screen overflow-hidden">
-      {sidebarOpen && (
-        <ConversationSidebar
-          collectionId={collectionId}
-          activeId={conversationId}
-          onSelect={loadConversation}
-          onNew={handleNewConversation}
+    <div className="flex h-dvh overflow-hidden">
+      {railOpen && (
+        <button
+          aria-label="Close menu"
+          onClick={() => setRailOpen(null)}
+          className="fixed inset-0 z-30 bg-black/50 md:hidden"
         />
       )}
+      <aside
+        className={cn(
+          "fixed inset-y-0 left-0 z-40 w-72 shrink-0 flex-col bg-rail text-rail-foreground md:static",
+          railOpen === null ? "hidden md:flex" : railOpen ? "flex" : "hidden",
+        )}
+      >
+        <div className="flex items-center gap-3 px-5 pb-4 pt-5">
+          <Star size={30} color="#e3a008" />
+          <p className="font-display text-2xl leading-none">Cognira</p>
+          <p lang="ar" className="ml-auto font-display text-2xl leading-none text-rail-muted">بصيرة</p>
+        </div>
+        <div className="px-3">
+          <CollectionSelector
+            value={collectionId}
+            onChange={(id) => { setCollectionId(id); handleNewConversation(); }}
+          />
+        </div>
+        <div className="flex-1 space-y-6 overflow-y-auto px-3 py-5">
+          <UploadPanel
+            collectionId={collectionId}
+            documents={documents}
+            onChange={reloadDocuments}
+            inputRef={fileInputRef}
+          />
+          <ConversationSidebar
+            collectionId={collectionId}
+            activeId={conversationId}
+            version={savedVersion}
+            onSelect={loadConversation}
+            onNew={handleNewConversation}
+          />
+        </div>
+      </aside>
 
-      <UploadPanel collectionId={collectionId} />
-
-      <main className="flex-1 flex flex-col min-w-0">
-        <header className="border-b border-border px-4 py-2.5 flex items-center gap-3 shrink-0">
+      <main className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-3">
           <button
-            onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="p-1.5 rounded-md hover:bg-muted transition-colors"
-            aria-label="Toggle sidebar"
+            onClick={() => setRailOpen((open) => !(open ?? window.innerWidth >= 768))}
+            className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            aria-label="Show or hide the library"
           >
-            {sidebarOpen ? <X size={18} /> : <Menu size={18} />}
+            <PanelLeft size={18} />
           </button>
-          <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
-            <div className="w-3 h-3 rounded-full bg-primary" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-sm font-semibold">Cognira · بصيرة</h1>
-            <p className="text-xs text-muted-foreground truncate">Intelligent RAG Platform</p>
-          </div>
-          <div className="ml-auto flex items-center gap-2">
-            {stats && <StatsBar stats={stats} />}
-            <CollectionSelector value={collectionId} onChange={setCollectionId} />
+          {stats && <StatsBar stats={stats} />}
+          <div className="ml-auto flex items-center gap-1">
+            <button
+              onClick={handleNewConversation}
+              className="flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors hover:bg-muted"
+            >
+              <SquarePen size={16} /> New question
+            </button>
             <ThemeToggle />
           </div>
         </header>
         <ChatPanel
+          key={session}
           collectionId={collectionId}
           conversationId={conversationId}
           initialMessages={loadedMessages}
-          onConversationId={setConversationId}
+          documents={documents}
+          onConversationId={handleSaved}
+          onAddDocuments={() => fileInputRef.current?.click()}
         />
       </main>
     </div>

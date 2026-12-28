@@ -6,12 +6,14 @@ interface Props {
   stats: CollectionStats;
 }
 
+function count(n: number, noun: string) {
+  return `${n.toLocaleString("en")} ${noun}${n === 1 ? "" : "s"}`;
+}
+
 export function StatsBar({ stats }: Props) {
   return (
-    <div className="hidden md:flex items-center gap-3 text-[10px] text-muted-foreground">
-      <span>{stats.total_documents} docs</span>
-      <span>{stats.total_chunks} chunks</span>
-      <span>{stats.total_conversations} chats</span>
-    </div>
+    <p className="hidden text-sm text-muted-foreground sm:block">
+      {count(stats.total_documents, "document")}, {count(stats.total_chunks, "passage")}
+    </p>
   );
 }

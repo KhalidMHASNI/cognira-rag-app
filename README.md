@@ -271,7 +271,8 @@ cognira-rag-app/
 │   │   │   └── conversation-sidebar.tsx
 │   │   ├── analytics/
 │   │   │   └── stats-bar.tsx
-│   │   └── theme-toggle.tsx
+│   │   ├── theme-toggle.tsx
+│   │   └── zellij.tsx              # Mosaic, stars, document colours
 │   ├── lib/utils.ts
 │   ├── Dockerfile
 │   └── package.json

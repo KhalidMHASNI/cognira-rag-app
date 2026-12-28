@@ -1,57 +1,110 @@
 "use client";
 
 import ReactMarkdown from "react-markdown";
-import { cn } from "@/lib/utils";
+import { Star, glazeFor } from "@/components/zellij";
 import type { ChatMessage, Source } from "@/lib/utils";
 
 interface MessageProps {
   message: ChatMessage;
+  /** Makes citation targets unique on the page. */
+  id: string;
+  pending?: boolean;
 }
 
-export function Message({ message }: MessageProps) {
-  const isUser = message.role === "user";
+/** Turns [2] into a link the renderer draws as a tile. Code is left alone. */
+function linkCitations(markdown: string, id: string, total: number) {
+  return markdown
+    .split(/(```[\s\S]*?(?:```|$)|`[^`]*`)/)
+    .map((part, i) =>
+      i % 2
+        ? part
+        : part.replace(/\[(\d+)\](?!\()/g, (match, n) =>
+            Number(n) >= 1 && Number(n) <= total ? `[${n}](#${id}-${n})` : match,
+          ),
+    )
+    .join("");
+}
+
+export function Message({ message, id, pending }: MessageProps) {
+  if (message.role === "user") {
+    return (
+      <h2 dir="auto" className="whitespace-pre-wrap text-balance font-display text-2xl leading-snug sm:text-3xl">
+        {message.content}
+      </h2>
+    );
+  }
+
+  const sources = message.sources ?? [];
 
   return (
-    <div className={cn("flex gap-3", isUser ? "justify-end" : "justify-start")}>
-      <div
-        className={cn(
-          "max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-relaxed",
-          isUser
-            ? "bg-primary text-primary-foreground"
-            : "bg-muted text-foreground",
+    <div className="mt-6 grid gap-8 xl:grid-cols-[minmax(0,1fr)_19rem] xl:gap-12">
+      <div dir="auto" className="answer min-w-0 max-w-[68ch]">
+        {pending && !message.content && (
+          <p role="status" className="flex items-center gap-3 text-muted-foreground">
+            <Star size={20} className="star-turn text-primary" />
+            {sources.length ? "Writing the answer" : "Searching your documents"}
+          </p>
         )}
-      >
-        {isUser ? (
-          <div className="whitespace-pre-wrap">{message.content}</div>
-        ) : (
-          <div className="prose prose-sm prose-invert max-w-none [&_p]:my-1 [&_ul]:my-1 [&_ol]:my-1">
-            <ReactMarkdown>{message.content}</ReactMarkdown>
-          </div>
-        )}
-        {message.sources && message.sources.length > 0 && (
-          <SourceList sources={message.sources} />
-        )}
+        <ReactMarkdown
+          components={{
+            a({ href, children }) {
+              const source = href?.startsWith(`#${id}-`) ? sources[Number(href.slice(id.length + 2)) - 1] : undefined;
+              if (!source) return <a href={href} target="_blank" rel="noreferrer">{children}</a>;
+              return <Citation href={href!} source={source}>{children}</Citation>;
+            },
+          }}
+        >
+          {linkCitations(message.content, id, sources.length)}
+        </ReactMarkdown>
       </div>
+      {sources.length > 0 && <Evidence sources={sources} id={id} />}
     </div>
   );
 }
 
-function SourceList({ sources }: { sources: Source[] }) {
+function Citation({ href, source, children }: { href: string; source: Source; children: React.ReactNode }) {
+  const { tile, ink } = glazeFor(source.document_id);
   return (
-    <div className="mt-3 border-t border-border/50 pt-2">
-      <p className="text-xs font-medium text-muted-foreground mb-1.5">Sources</p>
-      <div className="flex flex-wrap gap-1.5">
-        {sources.map((source, i) => (
-          <span
-            key={source.chunk_id}
-            className="inline-flex items-center gap-1 rounded-md bg-background/50 px-2 py-0.5 text-xs text-muted-foreground"
-            title={source.content}
-          >
-            [{i + 1}] {source.filename}
-            {source.page != null && ` p.${source.page}`}
-          </span>
-        ))}
-      </div>
-    </div>
+    <a
+      href={href}
+      title={source.filename}
+      aria-label={`Source ${children}: ${source.filename}`}
+      style={{ background: tile, color: ink, textDecoration: "none" }}
+      className="mx-0.5 inline-grid h-5 min-w-5 -translate-y-0.5 place-items-center rounded-[5px] px-1 text-xs font-semibold leading-none"
+    >
+      {children}
+    </a>
+  );
+}
+
+function Evidence({ sources, id }: { sources: Source[]; id: string }) {
+  return (
+    <aside aria-label="Evidence">
+      <h3 className="mb-2 text-sm font-semibold">Evidence</h3>
+      <ol className="space-y-2">
+        {sources.map((source, i) => {
+          const { tile, ink } = glazeFor(source.document_id);
+          return (
+            <li
+              key={source.chunk_id}
+              id={`${id}-${i + 1}`}
+              className="scroll-m-24 rounded-lg border border-border bg-card p-3 transition-shadow target:ring-2 target:ring-primary"
+            >
+              <p className="flex items-center gap-2 text-sm font-medium">
+                <span
+                  style={{ background: tile, color: ink }}
+                  className="grid h-5 min-w-5 shrink-0 place-items-center rounded-[5px] px-1 text-xs font-semibold"
+                >
+                  {i + 1}
+                </span>
+                <span className="truncate" title={source.filename}>{source.filename}</span>
+                {source.page != null && <span className="ml-auto shrink-0 text-muted-foreground">p. {source.page}</span>}
+              </p>
+              <p dir="auto" className="mt-2 line-clamp-4 text-sm leading-relaxed text-muted-foreground">{source.content}</p>
+            </li>
+          );
+        })}
+      </ol>
+    </aside>
   );
 }

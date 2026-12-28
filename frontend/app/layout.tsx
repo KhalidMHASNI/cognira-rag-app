@@ -1,9 +1,18 @@
 import type { Metadata } from "next";
+import { IBM_Plex_Sans_Arabic, Reem_Kufi } from "next/font/google";
 import "./globals.css";
+
+// both faces cover Latin and Arabic
+const plex = IBM_Plex_Sans_Arabic({
+  subsets: ["latin", "arabic"],
+  weight: ["400", "500", "600"],
+  variable: "--font-plex",
+});
+const kufi = Reem_Kufi({ subsets: ["latin", "arabic"], variable: "--font-kufi" });
 
 export const metadata: Metadata = {
   title: "Cognira · بصيرة",
-  description: "Intelligent RAG Platform — Ask your documents anything",
+  description: "Ask your documents anything, and check every answer against its sources",
 };
 
 export default function RootLayout({
@@ -12,11 +21,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={`${plex.variable} ${kufi.variable}`} suppressHydrationWarning>
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem('theme');if(t==='light')document.documentElement.classList.remove('dark');else document.documentElement.classList.add('dark')}catch(e){document.documentElement.classList.add('dark')}})()`,
+            __html: `try{if(localStorage.getItem('theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}`,
           }}
         />
       </head>

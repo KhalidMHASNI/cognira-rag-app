@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, type KeyboardEvent } from "react";
-import { cn } from "@/lib/utils";
+import { ArrowUp } from "lucide-react";
 
 interface ChatInputProps {
   onSend: (message: string) => void;
@@ -17,13 +17,11 @@ export function ChatInput({ onSend, disabled }: ChatInputProps) {
     if (!trimmed || disabled) return;
     onSend(trimmed);
     setInput("");
-    if (textareaRef.current) {
-      textareaRef.current.style.height = "auto";
-    }
+    if (textareaRef.current) textareaRef.current.style.height = "auto";
   }
 
   function handleKeyDown(e: KeyboardEvent) {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       handleSend();
     }
@@ -38,35 +36,25 @@ export function ChatInput({ onSend, disabled }: ChatInputProps) {
   }
 
   return (
-    <div className="border-t border-border bg-card p-4">
-      <div className="mx-auto max-w-3xl flex items-end gap-3">
-        <textarea
-          ref={textareaRef}
-          value={input}
-          onChange={(e) => { setInput(e.target.value); handleInput(); }}
-          onKeyDown={handleKeyDown}
-          placeholder="Ask your documents anything..."
-          rows={1}
-          disabled={disabled}
-          className={cn(
-            "flex-1 resize-none rounded-xl border border-border bg-muted px-4 py-3",
-            "text-sm placeholder:text-muted-foreground",
-            "focus:outline-none focus:ring-2 focus:ring-primary/50",
-            "disabled:opacity-50",
-          )}
-        />
-        <button
-          onClick={handleSend}
-          disabled={disabled || !input.trim()}
-          className={cn(
-            "rounded-xl bg-primary px-4 py-3 text-sm font-medium text-primary-foreground",
-            "hover:bg-primary/90 transition-colors",
-            "disabled:opacity-50 disabled:cursor-not-allowed",
-          )}
-        >
-          Send
-        </button>
-      </div>
+    <div className="flex items-end gap-2 rounded-2xl border border-border bg-card p-2 shadow-sm transition-colors focus-within:border-primary">
+      <textarea
+        ref={textareaRef}
+        value={input}
+        onChange={(e) => { setInput(e.target.value); handleInput(); }}
+        onKeyDown={handleKeyDown}
+        placeholder="Ask a question"
+        aria-label="Your question"
+        dir="auto"
+        rows={1}
+        className="flex-1 resize-none bg-transparent px-3 py-2 text-base placeholder:text-muted-foreground focus:outline-none"
+      />
+      <button
+        onClick={handleSend}
+        disabled={disabled || !input.trim()}
+        className="flex h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        Ask <ArrowUp size={16} />
+      </button>
     </div>
   );
 }

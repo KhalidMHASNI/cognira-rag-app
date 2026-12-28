@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { Moon, Sun } from "lucide-react";
 
 export function ThemeToggle() {
-  const [dark, setDark] = useState(true);
+  const [dark, setDark] = useState(false);
 
   useEffect(() => {
     setDark(document.documentElement.classList.contains("dark"));
@@ -20,8 +20,8 @@ export function ThemeToggle() {
   return (
     <button
       onClick={toggle}
-      className="p-2 rounded-md hover:bg-muted transition-colors"
-      aria-label="Toggle theme"
+      className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      aria-label={dark ? "Use light theme" : "Use dark theme"}
     >
       {dark ? <Sun size={16} /> : <Moon size={16} />}
     </button>

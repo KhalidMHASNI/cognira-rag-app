@@ -27,14 +27,18 @@ async def _run_ingestion(doc_id: str, file_path: str, content_type: str, filenam
         id=doc_id, filename=filename, collection_id=collection_id,
         content_type=content_type, size_bytes=0,
     )
-    result = await ingest_document(file_path, meta)
-
-    async with async_session() as session:
-        doc = await session.get(Document, doc_id)
-        if doc:
-            doc.status = result.status
-            doc.num_chunks = result.num_chunks
-            await session.commit()
+    try:
+        meta = await ingest_document(file_path, meta)
+    except Exception:
+        meta.status = "failed"  # otherwise the document would show as processing forever
+        raise
+    finally:
+        async with async_session() as session:
+            doc = await session.get(Document, doc_id)
+            if doc:
+                doc.status = meta.status
+                doc.num_chunks = meta.num_chunks
+                await session.commit()
 
 
 @router.post("/upload", response_model=DocumentMetadata, status_code=202)

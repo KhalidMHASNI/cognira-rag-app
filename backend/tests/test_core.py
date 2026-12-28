@@ -3,6 +3,8 @@ import subprocess
 import sys
 from types import SimpleNamespace
 
+import pytest
+
 from app import cli
 from app.api.routes import collections, documents
 from app.core.rag.chunking import semantic_chunk
@@ -106,3 +108,30 @@ async def test_cli_ingests_with_the_real_signature(monkeypatch, tmp_path):
 
     assert calls[0]["filename"] == "a.txt"
     assert calls[0]["collection_id"] == "default"
+
+
+async def test_failed_ingestion_is_recorded(monkeypatch):
+    doc = SimpleNamespace(status="processing", num_chunks=0)
+
+    async def broken(*args):
+        raise ConnectionError("no embedding server")
+
+    class FakeSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            pass
+
+        async def get(self, model, doc_id):
+            return doc
+
+        async def commit(self):
+            pass
+
+    monkeypatch.setattr(documents, "ingest_document", broken)
+    monkeypatch.setattr("app.models.db.async_session", FakeSession)
+
+    with pytest.raises(ConnectionError):
+        await documents._run_ingestion("id", "a.txt", "text/plain", "a.txt", "default")
+    assert doc.status == "failed"
