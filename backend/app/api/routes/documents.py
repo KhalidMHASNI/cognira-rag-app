@@ -15,7 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.core.auth import can_manage, current_user, open_collection, open_document
 from app.core.ingestion import storage, viewer
-from app.core.ingestion.parser import PAGED, SUPPORTED_EXTENSIONS, parse_document
+from app.core.ingestion.parser import (
+    PAGED,
+    SUPPORTED_EXTENSIONS,
+    page_count,
+    parse_document,
+)
 from app.core.vectorstore.qdrant import delete_document_vectors
 from app.models.database import Collection, Document, User
 from app.models.db import get_db
@@ -125,7 +130,7 @@ async def view_document(
     doc, path = await _open_file(db, user, document_id)
     try:
         if path.suffix in PAGED:
-            pages = await asyncio.to_thread(viewer.page_count, path)
+            pages = await asyncio.to_thread(page_count, path)
             return {"filename": doc.filename, "pages": pages}
         text, _ = await asyncio.to_thread(parse_document, path)
     except Exception as e:
@@ -144,7 +149,7 @@ async def view_page(
 ) -> Response:
     _, path = await _open_file(db, user, document_id)
     if path.suffix not in PAGED or not 1 <= number <= await asyncio.to_thread(
-        viewer.page_count, path
+        page_count, path
     ):
         raise HTTPException(404, "Page not found")
     image = await asyncio.to_thread(viewer.render_page, path, number, quote[:2000])

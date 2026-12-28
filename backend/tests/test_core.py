@@ -36,6 +36,17 @@ async def test_semantic_chunk_splits_on_topic_change():
     assert "cat" not in chunks[1].content
 
 
+async def test_semantic_chunk_keeps_a_heading_with_its_text():
+    async def embed(windows):  # every sentence is its own topic
+        return [[float(i == j) for j in range(len(windows))] for i in range(len(windows))]
+
+    text = "Ending the agreement\n" + "Either party may end it with notice in writing. " * 9
+    chunks = await semantic_chunk(text, embed)
+    assert chunks[0].content.startswith("Ending the agreement Either party")
+    assert all(len(c.content) >= 100 for c in chunks)
+    assert max(len(c.content) for c in await semantic_chunk("word " * 9000, embed)) < 2200
+
+
 def test_sparse_vector_is_stable_across_processes():
     code = (
         "from app.core.vectorstore.qdrant import _build_sparse_vector;"

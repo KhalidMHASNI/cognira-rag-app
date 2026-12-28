@@ -1,5 +1,6 @@
 """Cognira API."""
 
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -18,6 +19,7 @@ from app.api.routes import (
 from app.config import settings
 from app.core.auth import announce_first_admin
 from app.core.ingestion.storage import resume_interrupted
+from app.core.rag.reranker import load_reranker
 from app.models.db import async_session, init_db
 from app.services.seed import seed_default_collection
 
@@ -29,6 +31,8 @@ async def lifespan(app: FastAPI):
     async with async_session() as db:
         await announce_first_admin(db)
     await resume_interrupted()
+    # takes seconds, so not during the first question
+    threading.Thread(target=load_reranker, daemon=True).start()
     yield
 
 

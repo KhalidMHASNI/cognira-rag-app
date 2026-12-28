@@ -1,0 +1,27 @@
+# PUBLIC_URL decides everything: a https:// address gets a certificate by itself
+{$PUBLIC_URL} {
+	encode {
+		# not text/event-stream, answers must arrive word by word
+		match {
+			header Content-Type text/html*
+			header Content-Type text/css*
+			header Content-Type *javascript*
+			header Content-Type application/json*
+		}
+	}
+	header Strict-Transport-Security "max-age=31536000"
+
+	handle /api/* {
+		header X-Content-Type-Options nosniff
+		# the backend applies MAX_UPLOAD_SIZE_MB to each file, this stops floods before that
+		request_body {
+			max_size 200MB
+		}
+		reverse_proxy backend:8000 {
+			flush_interval -1
+		}
+	}
+	handle {
+		reverse_proxy frontend:3000
+	}
+}

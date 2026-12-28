@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { Trash2 } from "lucide-react";
-import { cn, API_BASE, type ConversationSummary } from "@/lib/utils";
+import { api, cn, type ConversationSummary } from "@/lib/utils";
 
 interface Props {
   collectionId: string;
@@ -18,16 +18,18 @@ export function ConversationSidebar({ collectionId, activeId, version, onSelect,
 
   useEffect(() => {
     let live = true;
-    fetch(`${API_BASE}/conversations?collection_id=${collectionId}`)
-      .then((r) => (r.ok ? r.json() : []))
+    api<ConversationSummary[]>(`/conversations?collection_id=${collectionId}`)
       .then((list) => { if (live) setConversations(list); })
       .catch(() => {});
     return () => { live = false; };
   }, [collectionId, version]);
 
   async function handleDelete(id: string) {
-    const resp = await fetch(`${API_BASE}/conversations/${id}`, { method: "DELETE" }).catch(() => null);
-    if (!resp?.ok) return;
+    try {
+      await api(`/conversations/${id}`, { method: "DELETE" });
+    } catch {
+      return; // it stays in the list
+    }
     setConversations((prev) => prev.filter((c) => c.id !== id));
     if (activeId === id) onNew();
   }

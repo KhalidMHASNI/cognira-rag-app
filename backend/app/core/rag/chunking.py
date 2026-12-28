@@ -1,4 +1,4 @@
-"""Semantic chunking — splits documents at topic boundaries using embedding similarity."""
+"""Semantic chunking: splits documents at topic boundaries using embedding similarity."""
 
 from __future__ import annotations
 
@@ -19,7 +19,8 @@ class TextChunk:
 def _split_sentences(text: str) -> list[tuple[str, int]]:
     """Split text into sentences with their start positions."""
     sentences: list[tuple[str, int]] = []
-    for m in re.finditer(r"[^.!?؟\n]+[.!?؟\n]*", text):
+    # the limit is for text without any punctuation
+    for m in re.finditer(r"[^.!?؟\n]{1,2000}[.!?؟\n]*", text):
         s = m.group().strip()
         if s:
             sentences.append((s, m.start()))
@@ -37,7 +38,6 @@ def _cosine_similarity(a: np.ndarray, b: np.ndarray) -> float:
 async def semantic_chunk(
     text: str,
     embed_fn,
-    max_chunk_tokens: int = 512,
     similarity_threshold: float = 0.5,
     min_chunk_size: int = 100,
 ) -> list[TextChunk]:
@@ -46,8 +46,8 @@ async def semantic_chunk(
     1. Split into sentences
     2. Group consecutive sentences into windows
     3. Embed each window
-    4. Find drops in cosine similarity between adjacent windows → split points
-    5. Merge small groups up to max_chunk_tokens
+    4. Find drops in cosine similarity between adjacent windows, the split points
+    5. Merge groups smaller than min_chunk_size
     """
     sentences = _split_sentences(text)
     if not sentences:
@@ -97,19 +97,18 @@ async def semantic_chunk(
     if tail:
         groups.append(tail)
 
-    # merge small groups
+    # merge small groups, so a heading stays with the text below it
     merged: list[list[tuple[str, int]]] = []
     buffer: list[tuple[str, int]] = []
     buffer_len = 0
     for group in groups:
         group_text = " ".join(s for s, _ in group)
         group_len = len(group_text)
-        if buffer_len + group_len < min_chunk_size:
+        if buffer_len < min_chunk_size:
             buffer.extend(group)
             buffer_len += group_len
         else:
-            if buffer:
-                merged.append(buffer)
+            merged.append(buffer)
             buffer = list(group)
             buffer_len = group_len
     if buffer:

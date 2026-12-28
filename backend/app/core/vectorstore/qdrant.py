@@ -1,4 +1,4 @@
-"""Qdrant vector store — hybrid dense + sparse search."""
+"""Qdrant vector store: hybrid dense + sparse search."""
 
 from __future__ import annotations
 
@@ -31,20 +31,30 @@ async def get_client() -> AsyncQdrantClient:
 async def _ensure_collection(collection_id: str, size: int) -> None:
     """Created with the first document, when the size of the model's vectors is known."""
     client = await get_client()
-    if not await client.collection_exists(collection_id):
-        await client.create_collection(
-            collection_name=collection_id,
-            vectors_config={
-                "dense": models.VectorParams(
-                    size=size, distance=models.Distance.COSINE
-                )
-            },
-            sparse_vectors_config={
-                "sparse": models.SparseVectorParams(
-                    modifier=models.Modifier.IDF,
-                )
-            },
-        )
+    if await client.collection_exists(collection_id):
+        info = await client.get_collection(collection_id)
+        existing = info.config.params.vectors["dense"].size
+        if existing == size:
+            return
+        if info.points_count:
+            raise ValueError(
+                f"The index holds vectors of size {existing}, the embedding model makes {size}. "
+                "After a change of the embedding model, run: python -m app.cli reindex"
+            )
+        await client.delete_collection(collection_id)
+    await client.create_collection(
+        collection_name=collection_id,
+        vectors_config={
+            "dense": models.VectorParams(
+                size=size, distance=models.Distance.COSINE
+            )
+        },
+        sparse_vectors_config={
+            "sparse": models.SparseVectorParams(
+                modifier=models.Modifier.IDF,
+            )
+        },
+    )
 
 
 async def upsert_chunks(chunks: list[Chunk], embeddings: list[list[float]]) -> None:

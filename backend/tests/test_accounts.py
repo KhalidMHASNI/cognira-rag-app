@@ -81,6 +81,21 @@ async def test_password_change_ends_other_sessions(person):
         assert (await other.get("/api/auth/me")).status_code == 401
 
 
+async def test_reset_link_sets_a_new_password(person):
+    boss, ann = await person("boss", is_admin=True), await person("ann")
+    url = f"/users/{ann.user_id}/reset-link"
+    assert (await ann.post(url)).status_code == 403
+    token = (await boss.post(url)).json()["link"].rsplit("/", 1)[1]
+    account = {"email": "boss@example.com", "name": "Mallory", "password": "a brand new one"}
+    async with anonymous() as client:
+        invite = (await client.get(f"/api/auth/invites/{token}")).json()
+        assert invite == {"email": "ann@example.com", "name": "ann"}
+        reset = (await client.post(f"/api/auth/invites/{token}", json=account)).json()
+        # the address comes from the link, never from the form
+        assert (reset["id"], reset["name"], reset["is_admin"]) == (ann.user_id, "ann", False)
+    assert (await ann.get("/auth/me")).status_code == 401
+
+
 async def test_only_admins_manage_people(person):
     boss, ann = await person("boss", is_admin=True), await person("ann")
     assert (await ann.post("/invites", json={"email": "x@example.com"})).status_code == 403

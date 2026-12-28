@@ -5,14 +5,10 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-
-def page_count(path: Path) -> int:
-    import pymupdf
-
-    with pymupdf.open(path) as doc:
-        return doc.page_count
+from app.core.ingestion.parser import one_at_a_time
 
 
+@one_at_a_time
 def render_page(path: Path, number: int, quote: str = "") -> bytes:
     """PNG of one page, counted from 1. Blocking: call it in a thread."""
     import pymupdf

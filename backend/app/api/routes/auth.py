@@ -154,7 +154,9 @@ async def _open_invite(db: AsyncSession, token: str) -> Invite:
 
 @router.get("/auth/invites/{token}")
 async def read_invite(token: str, db: AsyncSession = Depends(get_db)) -> dict:
-    return {"email": (await _open_invite(db, token)).email}
+    email = (await _open_invite(db, token)).email
+    name = await db.scalar(select(User.name).where(User.email == email))
+    return {"email": email, "name": name or ""}
 
 
 @router.post("/auth/invites/{token}", response_model=UserOut)
@@ -165,7 +167,8 @@ async def accept_invite(
     email = invite.email or _normalize(data.email)
     if "@" not in email:
         raise HTTPException(400, "Enter a valid email address")
-    if (await db.execute(select(User.id).where(User.email == email))).first():
+    user = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
+    if user and not invite.email:
         raise HTTPException(409, "This email already has an account. Log in instead.")
     password_hash = await asyncio.to_thread(hash_password, data.password)
     # the delete decides who wins when the same link is used twice at once
@@ -174,11 +177,18 @@ async def accept_invite(
         raise HTTPException(404, "This invitation was already used or has expired")
     if not invite.email:
         await db.execute(delete(Invite).where(Invite.email == ""))  # older first-admin links
-    user = User(
-        email=email, name=data.name.strip(), password_hash=password_hash, is_admin=invite.is_admin
-    )
-    db.add(user)
-    await db.flush()
+    if user:  # a reset link: only an admin can create one for an existing account
+        user.password_hash = password_hash
+        await db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
+    else:
+        user = User(
+            email=email,
+            name=data.name.strip(),
+            password_hash=password_hash,
+            is_admin=invite.is_admin,
+        )
+        db.add(user)
+        await db.flush()
     await start_session(db, user, response)
     return _out(user)
 
@@ -212,6 +222,19 @@ async def update_user(
         await db.execute(delete(ApiKey).where(ApiKey.user_id == user.id))
     await db.commit()
     return _out(user)
+
+
+@router.post("/users/{user_id}/reset-link")
+async def create_reset_link(
+    user_id: str, _: User = Depends(admin_user), db: AsyncSession = Depends(get_db)
+) -> dict:
+    """For someone who forgot their password. Works like an invitation."""
+    user = await db.get(User, user_id)
+    if not user or not user.is_active:
+        raise HTTPException(404, "User not found")
+    await db.execute(delete(Invite).where(Invite.email == user.email))
+    _, link = await create_invite(db, user.email)
+    return {"link": link, "days": settings.invite_days}
 
 
 @router.get("/invites")

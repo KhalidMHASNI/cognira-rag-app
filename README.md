@@ -5,7 +5,7 @@
 <h1 align="center">Cognira · بصيرة</h1>
 
 <p align="center">
-  <strong>Intelligent RAG Platform — Ask your documents anything</strong><br/>
+  <strong>Intelligent RAG Platform: ask your documents anything</strong><br/>
   <sub>منصة ذكية للبحث والاسترجاع المعزز بالذكاء الاصطناعي</sub>
 </p>
 
@@ -19,9 +19,9 @@
 </p>
 
 <p align="center">
-  Cognira is a production-grade Retrieval-Augmented Generation platform that combines<br/>
-  semantic chunking, hybrid search, cross-encoder reranking, and agentic query routing<br/>
-  to deliver accurate, cited answers from your document collections.
+  Cognira answers questions from your team's documents, in Arabic, French and English.<br/>
+  Every answer cites the exact page, and one click opens the original with the passage highlighted.<br/>
+  It runs on your own server, with your own models: Ollama, vLLM, LM Studio, OpenAI or Anthropic.
 </p>
 
 ---
@@ -32,20 +32,24 @@ Most RAG apps do naive fixed-size chunking and single-vector search. That gets y
 
 | Problem | Naive RAG | Cognira |
 |---------|-----------|---------|
-| Chunk boundaries split sentences | Fixed 512-token windows | **Semantic chunking** — splits on topic shifts |
-| Misses keyword-exact matches | Dense vectors only | **Hybrid search** — dense + BM25 sparse vectors |
-| Top-K has irrelevant noise | Raw cosine similarity | **Cross-encoder reranking** + MMR diversity |
-| Simple queries treated like complex ones | One retrieval path | **Agentic query routing** — classifies and dispatches |
-| Complex questions need multiple lookups | Single retrieval | **Multi-hop decomposition** — breaks into sub-queries |
-| Small chunks lose context | Fixed-size chunks | **Parent-child retrieval** — searches small, returns large |
-| No idea if the answer is grounded | Generate and hope | **Corrective RAG** — evaluates retrieval, re-retrieves if weak |
-| "According to the document..." | No attribution | **Inline citations** with source + page links |
+| Chunk boundaries split sentences | Fixed 512-token windows | **Semantic chunking**, splits on topic shifts |
+| Misses keyword-exact matches | Dense vectors only | **Hybrid search**, dense and sparse keyword vectors |
+| Top-K has irrelevant noise | Raw cosine similarity | **Multilingual reranking** and MMR diversity |
+| Simple queries treated like complex ones | One retrieval path | **Query routing**, picks a strategy for each question |
+| Complex questions need multiple lookups | Single retrieval | **Multi-hop decomposition** into smaller questions |
+| Small chunks lose context | Fixed-size chunks | **Parent-child retrieval**, searches small, reads large |
+| No idea if the answer is grounded | Generate and hope | **Corrective retrieval**, searches again when results are weak |
+| "According to the document..." | No attribution | **Citations** that open the exact page, highlighted |
 
 ---
 
 ## Architecture
 
 ```
+┌─────────────────────────────────────────────────────────────────┐
+│                    Caddy (HTTPS, one address)                   │
+└──────────────────────────────┬──────────────────────────────────┘
+                               ▼
 ┌─────────────────────────────────────────────────────────────────┐
 │                        Next.js 15 Frontend                      │
 │  ┌──────────┐  ┌──────────────┐  ┌───────────┐  ┌───────────┐  │
@@ -79,9 +83,9 @@ Most RAG apps do naive fixed-size chunking and single-vector search. That gets y
 │  ┌────────────┐  ┌──────────────┐  ┌──────────────────────┐    │
 │  │  Ingestion │  │  Embeddings  │  │   LLM Providers      │    │
 │  │  Pipeline  │  │  (BGE-M3 /   │  │  (Ollama / OpenAI /  │    │
-│  │  (PDF/DOCX │  │   OpenAI)    │  │   Anthropic / Local) │    │
-│  │   /MD/CSV) │  └──────────────┘  └──────────────────────┘    │
-│  └────────────┘                                                  │
+│  │  + OCR and │  │   OpenAI)    │  │   vLLM / LM Studio / │    │
+│  │  page data │  └──────────────┘  │   Anthropic)         │    │
+│  └────────────┘                    └──────────────────────┘    │
 └──────────────────────────┬──────────────────────────────────────┘
                            │
               ┌────────────┼────────────┐
@@ -96,40 +100,29 @@ Most RAG apps do naive fixed-size chunking and single-vector search. That gets y
 
 ## Features
 
-### Core RAG Pipeline
-- **Semantic Chunking** — splits documents at natural topic boundaries using embedding similarity
-- **Hybrid Retrieval** — combines dense vector search with BM25 sparse vectors via Reciprocal Rank Fusion
-- **Cross-Encoder Reranking** — re-scores retrieved chunks with `ms-marco-MiniLM-L-12-v2`
-- **Maximum Marginal Relevance** — diversifies results to reduce redundancy
-- **Parent-Child Chunk Retrieval** — searches on small chunks, returns parent context to the generator
-- **Multi-Hop Decomposition** — breaks complex questions into sub-queries and merges results
-- **Streaming Generation** — token-by-token streaming with inline source citations
-- **Corrective RAG** — evaluates retrieval quality and re-retrieves with query rewriting when confidence is low
-- **HyDE** — Hypothetical Document Embeddings for vocabulary-mismatched queries
-- **Agentic Query Routing** — classifies queries (simple / complex / multi-hop) and dispatches to the optimal strategy
+### Answers you can check
+- **Source viewer**: a citation opens the original document at the right page, with the passage highlighted
+- **Document comparison**: pick 2 to 4 documents and get a table of what is the same, different or in conflict. A citation that points to the wrong document is removed
+- **Ask some documents only**: pick them in the library
+- **Sharing**: a link for colleagues that you can turn off, Word export, and a clean printed page or PDF
 
-### Document Management
-- **Multi-format ingestion** — PDF, DOCX, TXT, Markdown, HTML, CSV with layout-aware parsing
-- **Batch ingestion** — CLI (`python -m app.cli ingest ./docs/`) and multi-file API endpoint
-- **Collections** — organize documents into searchable workspaces
-- **Background processing** — async ingestion with status tracking
+### Documents
+- **Formats**: PDF, Word, text, Markdown, HTML, CSV and images
+- **Scans and photos**: text recognition in Arabic, French and English
+- **Background processing** that continues after a restart, with a retry for documents that failed
+- **Bulk import** from a folder, see [Everyday tasks](#everyday-tasks)
 
-### Application
-- **Modern chat UI** — streaming responses, conversation history, source panels
-- **Conversation persistence** — browse, load, and continue past conversations
-- **Multi-provider LLM support** — OpenAI, Anthropic Claude, Ollama (local)
-- **Local model support** — run entirely offline with Ollama + local embeddings
-- **API key management** — create/revoke API keys for programmatic access
-- **Redis embedding cache** — cached embeddings with configurable TTL
-- **Collection analytics** — document/chunk/conversation counts per collection
-- **Dark/light mode** — toggle with localStorage persistence
-- **Evaluation pipeline** — RAGAS-inspired metrics: faithfulness, answer relevancy, context precision
+### Teams
+- **Accounts by invitation**: an admin creates a link and sends it, no mail server needed
+- **Private by default**: a collection is visible to its owner until it is shared with chosen people or the whole team. Admins cannot open private collections
+- **Private questions**: nobody else sees your conversations unless you share one
+- **API keys** for scripts, with the same rights as the person who created them
 
-### Deployment
-- **Docker Compose** — single command: `docker compose -f docker-compose.prod.yml up`
-- **Production Dockerfiles** — Python 3.12 slim backend, Node 22 Alpine frontend (standalone output)
-- **Health checks** — all services have health check endpoints
-- **GitHub Actions CI** — ruff lint, pytest, eslint, tsc, build
+### Operations
+- **One Docker Compose file** with automatic HTTPS
+- **Database migrations** at startup, and **daily backups**
+- **System check** in Settings that tests the models, the search index and the cache
+- **Evaluation**: faithfulness, answer relevancy and context precision on your own test set
 
 ---
 
@@ -140,72 +133,137 @@ Most RAG apps do naive fixed-size chunking and single-vector search. That gets y
 | **Frontend** | Next.js 15 (App Router), TypeScript, Tailwind CSS 4, React 19 |
 | **Backend** | Python 3.12+, FastAPI, Pydantic v2, SQLAlchemy 2.0 async |
 | **Vector Store** | Qdrant (hybrid dense + sparse) |
-| **Database** | PostgreSQL 16 (metadata, conversations, API keys) |
-| **Cache** | Redis 7 (embedding cache) |
+| **Database** | PostgreSQL 16 (accounts, documents, conversations), Alembic migrations |
+| **Cache** | Redis 7 (embedding cache, login limits) |
 | **Embeddings** | BGE-M3 (local) / OpenAI text-embedding-3-large / Ollama |
-| **Reranking** | Cross-encoder (ms-marco-MiniLM-L-12-v2) |
-| **LLM** | OpenAI GPT-4o, Anthropic Claude, Ollama (Llama 3.3, etc.) |
-| **Document Parsing** | PyMuPDF, python-docx |
-| **Infrastructure** | Docker Compose, GitHub Actions CI |
+| **Reranking** | Multilingual cross-encoder (mmarco-mMiniLMv2-L12-H384-v1) |
+| **LLM** | Ollama, vLLM, LM Studio, OpenAI, Anthropic Claude |
+| **Document Parsing** | PyMuPDF, python-docx, Tesseract language data |
+| **Infrastructure** | Docker Compose, Caddy, GitHub Actions CI |
 
 ---
 
-## Quick Start
+## Install on a server
 
-### Prerequisites
-- Docker & Docker Compose
-- Python 3.12+ (for local development)
-- Node.js 20+ (for frontend development)
+You need a Linux server with Docker, 4 GB of memory and 10 GB of disk space, plus a model server or an API key. The models themselves can run on another machine.
 
-### Option 1: Docker (recommended)
+**1. Get the code**
 
 ```bash
 git clone https://github.com/KhalidMHASNI/cognira-rag-app.git
 cd cognira-rag-app
-cp .env.example .env
-# Edit .env with your API keys (or use Ollama for fully local setup)
-docker compose -f docker-compose.prod.yml up
 ```
 
-Open [http://localhost:3000](http://localhost:3000) and start uploading documents.
-
-### Option 2: Local Development
+**2. Create a file named `.env`** in this folder with the address people will open, a password for the database, and one of the model blocks below.
 
 ```bash
-# Start infrastructure
-docker compose up -d qdrant postgres redis
+PUBLIC_URL=https://cognira.example.com
+# create it with: openssl rand -hex 24
+POSTGRES_PASSWORD=
+```
 
-# Backend
+| `PUBLIC_URL` | Use it for |
+|--------------|------------|
+| `https://cognira.example.com` | A public server. Point the domain to the server and open ports 80 and 443. The certificate is created and renewed for you |
+| `https://192.168.1.20` | An office network without a domain. Browsers warn about the certificate |
+| `http://localhost` | A test on your own computer |
+
+Ollama:
+
+```bash
+LLM_PROVIDER=ollama
+LLM_MODEL=llama3.3
+OLLAMA_BASE_URL=http://host.docker.internal:11434
+EMBEDDING_PROVIDER=ollama
+OLLAMA_EMBEDDING_MODEL=bge-m3
+```
+
+vLLM (usually port 8000) or LM Studio (port 1234):
+
+```bash
+LLM_PROVIDER=openai
+LLM_MODEL=the-model-name-your-server-shows
+OPENAI_BASE_URL=http://host.docker.internal:1234/v1
+OPENAI_API_KEY=not-needed
+EMBEDDING_PROVIDER=openai
+EMBEDDING_MODEL=the-embedding-model-name
+# only if the embeddings run on another server
+# EMBEDDING_BASE_URL=http://host.docker.internal:8001/v1
+```
+
+`host.docker.internal` is the machine that runs Docker. For a model server elsewhere, write its address instead. The model server must accept connections from the network, for Ollama that is `OLLAMA_HOST=0.0.0.0`. Keep its port closed to the internet.
+
+OpenAI and Anthropic (Anthropic has no embeddings, `local` computes them on your server):
+
+```bash
+LLM_PROVIDER=openai            # or anthropic
+LLM_MODEL=gpt-4o
+OPENAI_API_KEY=                # or ANTHROPIC_API_KEY
+EMBEDDING_PROVIDER=openai      # or local
+```
+
+**3. Start it and create the first admin**
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.prod.yml logs backend | grep /invite/
+```
+
+Open the printed link and create your account. Then open **Settings**, run the **system check**, and invite your team.
+
+## Everyday tasks
+
+```bash
+alias cognira="docker compose -f docker-compose.prod.yml"
+
+# update to the newest version, the database is upgraded at startup
+git pull && cognira up -d --build
+
+# import a folder into the team library, or into the collection with this id
+cognira run --rm -v /path/to/documents:/import:ro backend python -m app.cli ingest /import [collection_id]
+
+# after a change of the embedding model: read all documents again
+cognira exec backend python -m app.cli reindex
+
+# make a backup now
+cognira exec backup sh /backup.sh now
+```
+
+### Backups
+
+The database and the uploaded files are saved every day in `./backups` and kept for `BACKUP_KEEP_DAYS`. **Copy this folder to another machine**, a backup on the same disk does not survive the loss of that disk. Your `.env` file is not included.
+
+To restore, put the two files of the same date in `./backups`, then:
+
+```bash
+STAMP=2026-01-31_0300
+cognira stop backend
+cognira exec backup sh -c "pg_restore --clean --if-exists -h postgres -U cognira -d cognira /backups/$STAMP.dump"
+cognira run --rm --no-deps -u root -v ./backups:/backups:ro backend tar -xzf /backups/$STAMP.uploads.tar.gz -C /app/uploads
+cognira start backend
+cognira exec backend python -m app.cli reindex
+```
+
+## Development
+
+```bash
+# databases
+docker compose up -d
+
+# backend, reads backend/.env
 cd backend
 python -m venv .venv
 source .venv/bin/activate  # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 uvicorn app.main:app --reload
 
-# Frontend (new terminal)
+# frontend, in a new terminal
 cd frontend
 npm install
 npm run dev
 ```
 
-### Fully Local Setup (No API Keys)
-
-```bash
-# Install Ollama: https://ollama.ai
-ollama pull llama3.3
-ollama pull bge-m3
-
-# Set in .env:
-# LLM_PROVIDER=ollama
-# EMBEDDING_PROVIDER=ollama
-```
-
-### Batch Ingestion
-
-```bash
-cd backend
-python -m app.cli ingest ./path/to/documents/ [collection_id]
-```
+Text recognition needs the Tesseract language files and `TESSDATA_PREFIX`, see `backend/Dockerfile`.
 
 ---
 
@@ -217,17 +275,21 @@ cognira-rag-app/
 │   ├── app/
 │   │   ├── main.py                 # FastAPI application
 │   │   ├── config.py               # Settings and environment
-│   │   ├── cli.py                  # CLI batch ingestion
+│   │   ├── cli.py                  # Bulk import and reindex
 │   │   ├── api/
-│   │   │   ├── middleware.py       # API key authentication
 │   │   │   └── routes/
+│   │   │       ├── auth.py         # Login, invitations, people
 │   │   │       ├── chat.py         # Chat / query endpoints
-│   │   │       ├── documents.py    # Document upload & management
-│   │   │       ├── collections.py  # Collection CRUD
-│   │   │       ├── conversations.py# Conversation history
+│   │   │       ├── documents.py    # Upload, source pages, retry
+│   │   │       ├── collections.py  # Collections and who can open them
+│   │   │       ├── conversations.py# History, sharing, Word export
 │   │   │       ├── analytics.py    # Collection statistics
+│   │   │       ├── status.py       # System check
 │   │   │       └── keys.py         # API key management
 │   │   ├── core/
+│   │   │   ├── auth.py             # Passwords, sessions, access rules
+│   │   │   ├── llm.py              # One interface for all model providers
+│   │   │   ├── export.py           # Word documents
 │   │   │   ├── rag/
 │   │   │   │   ├── pipeline.py     # Orchestrates the full RAG pipeline
 │   │   │   │   ├── chunking.py     # Semantic chunking
@@ -235,15 +297,19 @@ cognira-rag-app/
 │   │   │   │   ├── retriever.py    # Hybrid search + multi-hop + MMR
 │   │   │   │   ├── reranker.py     # Cross-encoder reranking
 │   │   │   │   ├── router.py       # Agentic query routing
+│   │   │   │   ├── compare.py      # Document comparison
 │   │   │   │   └── generator.py    # LLM generation with citations
 │   │   │   ├── ingestion/
-│   │   │   │   ├── parser.py       # Multi-format document parsing
+│   │   │   │   ├── parser.py       # Text, pages and text recognition
+│   │   │   │   ├── viewer.py       # Page images with highlights
+│   │   │   │   ├── storage.py      # Files, background work, recovery
 │   │   │   │   └── processor.py    # Ingestion pipeline + parent chunks
 │   │   │   ├── evaluation/
 │   │   │   │   ├── metrics.py      # RAGAS-inspired evaluation metrics
 │   │   │   │   └── runner.py       # Evaluation runner
 │   │   │   └── vectorstore/
 │   │   │       └── qdrant.py       # Qdrant client wrapper
+│   │   ├── migrations/             # Database versions (Alembic)
 │   │   ├── models/
 │   │   │   ├── database.py         # SQLAlchemy models
 │   │   │   ├── db.py               # Async engine / session
@@ -257,16 +323,22 @@ cognira-rag-app/
 │   ├── app/                        # Next.js 15 App Router
 │   │   ├── layout.tsx
 │   │   ├── page.tsx
+│   │   ├── login/, invite/         # Accounts
+│   │   ├── settings/               # People, system check, API keys
+│   │   ├── shared/                 # Shared answers
 │   │   └── globals.css
 │   ├── components/
 │   │   ├── chat/
 │   │   │   ├── chat-panel.tsx
 │   │   │   ├── chat-input.tsx
-│   │   │   └── message.tsx
+│   │   │   ├── message.tsx
+│   │   │   └── share-answer.tsx
 │   │   ├── documents/
-│   │   │   └── upload-panel.tsx
+│   │   │   ├── upload-panel.tsx
+│   │   │   └── source-viewer.tsx
 │   │   ├── collections/
-│   │   │   └── collection-selector.tsx
+│   │   │   ├── collection-selector.tsx
+│   │   │   └── share-collection.tsx
 │   │   ├── conversations/
 │   │   │   └── conversation-sidebar.tsx
 │   │   ├── analytics/
@@ -276,9 +348,9 @@ cognira-rag-app/
 │   ├── lib/utils.ts
 │   ├── Dockerfile
 │   └── package.json
+├── deploy/                         # Caddy and backup scripts
 ├── docker-compose.yml              # Development infrastructure
 ├── docker-compose.prod.yml         # Full production stack
-├── .env.example
 └── README.md
 ```
 
@@ -286,19 +358,26 @@ cognira-rag-app/
 
 ## Configuration
 
-All configuration is via environment variables. See [`.env.example`](.env.example) for the full list.
+Everything is set in `.env`. The names are the ones in [`backend/app/config.py`](backend/app/config.py), in capitals. The most useful ones:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `LLM_PROVIDER` | `openai` | `openai`, `anthropic`, `ollama` |
-| `LLM_MODEL` | `gpt-4o` | Model name for the provider |
-| `EMBEDDING_PROVIDER` | `openai` | `openai`, `local`, `ollama` |
-| `EMBEDDING_MODEL` | `text-embedding-3-large` | Embedding model name |
-| `OLLAMA_EMBEDDING_MODEL` | `bge-m3` | Ollama embedding model |
-| `QDRANT_URL` | `http://localhost:6333` | Qdrant connection URL |
-| `DATABASE_URL` | `postgresql+asyncpg://...` | PostgreSQL connection |
-| `REDIS_URL` | `redis://localhost:6379` | Redis connection URL |
-| `EMBEDDING_CACHE_TTL` | `86400` | Embedding cache TTL (seconds) |
+| `PUBLIC_URL` | required | The address people open, without a slash at the end |
+| `POSTGRES_PASSWORD` | required | Letters and digits. Fixed at the first start |
+| `BACKUP_KEEP_DAYS` | `7` | Days before a backup is deleted |
+| `LLM_PROVIDER` | `openai` | `openai` (also vLLM and LM Studio), `ollama`, `anthropic` |
+| `LLM_MODEL` | `gpt-4o` | Model name |
+| `OPENAI_BASE_URL` | | Address of a vLLM or LM Studio server, ends with `/v1` |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Address of the Ollama server |
+| `OLLAMA_CONTEXT` | `8192` | Tokens per request. Less memory with a lower value, but long questions are cut |
+| `EMBEDDING_PROVIDER` | `openai` | `openai`, `ollama`, `local` |
+| `EMBEDDING_MODEL` | `text-embedding-3-large` | Embedding model for `openai` |
+| `OLLAMA_EMBEDDING_MODEL` | `bge-m3` | Embedding model for `ollama` |
+| `EMBEDDING_BASE_URL` | | Only if it differs from `OPENAI_BASE_URL` |
+| `RERANK_MODEL` | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` | Any cross-encoder from Hugging Face |
+| `OCR_LANGUAGES` | `eng+fra+ara` | Tesseract languages for scans |
+| `MAX_UPLOAD_SIZE_MB` | `50` | Limit for one file |
+| `SESSION_DAYS` | `30` | Days before a new login |
 
 ---
 
@@ -327,10 +406,11 @@ Test set format:
 
 ## Roadmap
 
-- [x] **M1** — Core platform: PostgreSQL persistence, background ingestion, streaming chat with citations
-- [x] **M2** — Advanced retrieval: multi-hop, parent-child chunks, MMR diversity, evaluation pipeline
-- [x] **M3** — Application features: conversations, collections, analytics, dark/light theme
-- [x] **M4** — Deployment: Dockerfiles, API keys, batch ingestion, Redis cache, Ollama embedding support
+- [x] **M1**: Core platform: PostgreSQL persistence, background ingestion, streaming chat with citations
+- [x] **M2**: Advanced retrieval: multi-hop, parent-child chunks, MMR diversity, evaluation pipeline
+- [x] **M3**: Application features: conversations, collections, analytics, dark/light theme
+- [x] **M4**: Deployment: Dockerfiles, API keys, batch ingestion, Redis cache, Ollama embedding support
+- [x] **M5**: Teams: accounts, private collections, source viewer, comparison, text recognition, sharing, backups, HTTPS
 
 ---
 
@@ -350,7 +430,7 @@ cd frontend && npx eslint . && npx tsc --noEmit
 
 ## License
 
-MIT License — see [LICENSE](LICENSE) for details.
+MIT License, see [LICENSE](LICENSE) for details.
 
 ---
 

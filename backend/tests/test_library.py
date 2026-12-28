@@ -242,6 +242,46 @@ async def test_interrupted_document_is_picked_up_after_a_restart(person, monkeyp
     assert (await ann.get(f"/documents/{doc['id']}")).json()["num_chunks"] > 0
 
 
+async def test_changed_embedding_model_needs_a_reindex(person, monkeypatch, caplog):
+    from app import cli
+
+    class Smaller(embeddings.EmbeddingProvider):
+        name = "smaller"
+
+        async def _embed_raw(self, texts):
+            return [[1.0, 0.5]] * len(texts)
+
+    ann = await person("ann")
+    before = embeddings._provider
+    await upload(ann, "a.txt", b"The notice period is three months.")
+    monkeypatch.setattr(embeddings, "_provider", Smaller())
+    assert (await upload(ann, "b.txt", b"One month."))["status"] == "failed"
+    assert "app.cli reindex" in caplog.text
+    await cli.reindex()
+    documents = (await ann.get("/documents")).json()
+    assert [d["status"] for d in documents] == ["ready", "ready"]
+
+    # an index without documents is simply replaced
+    for d in documents:
+        await ann.delete(f"/documents/{d['id']}")
+    monkeypatch.setattr(embeddings, "_provider", before)
+    assert (await upload(ann))["status"] == "ready"
+
+
+async def test_pages_are_read_while_others_are_shown():
+    from app.core.ingestion import parser, viewer
+
+    path = storage.Path(storage.settings.upload_dir) / "many.pdf"
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(pdf(*[f"This is the text of page number {n}." for n in range(1, 31)]))
+    work = [asyncio.to_thread(parser.parse_document, path) for _ in range(3)]
+    work += [asyncio.to_thread(viewer.render_page, path, n, "This is the text") for n in range(1, 13)]
+    results = await asyncio.gather(*work)
+    text, starts = results[0]
+    assert text[starts[29]:].strip() == "This is the text of page number 30."
+    assert all(r == results[0] for r in results[:3]) and all(r[:4] == b"\x89PNG" for r in results[3:])
+
+
 async def test_model_failure_is_reported(person, monkeypatch):
     async def broken(messages, max_tokens=0):
         raise ConnectionError("no model server")

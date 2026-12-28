@@ -1,9 +1,32 @@
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
 services:
+  caddy:
+    <<: *service
+    image: caddy:2-alpine
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - frontend
+
   postgres:
+    <<: *service
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: cognira
-      POSTGRES_PASSWORD: cognira
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: cognira
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -14,7 +37,9 @@ services:
       retries: 5
 
   redis:
+    <<: *service
     image: redis:7-alpine
+    command: redis-server --save "" --maxmemory 256mb --maxmemory-policy allkeys-lru
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -22,6 +47,7 @@ services:
       retries: 5
 
   qdrant:
+    <<: *service
     image: qdrant/qdrant:v1.12.1
     volumes:
       - qdrant_data:/qdrant/storage
@@ -32,20 +58,24 @@ services:
       retries: 5
 
   backend:
+    <<: *service
     build:
       context: ./backend
       dockerfile: Dockerfile
     env_file: .env
     environment:
-      DATABASE_URL: postgresql+asyncpg://cognira:cognira@postgres:5432/cognira
+      DATABASE_URL: postgresql+asyncpg://cognira:${POSTGRES_PASSWORD}@postgres:5432/cognira
       REDIS_URL: redis://redis:6379/0
       QDRANT_URL: http://qdrant:6333
-      CORS_ORIGINS: http://localhost:3000,http://frontend:3000
+      CORS_ORIGINS: ${PUBLIC_URL}
+      PUBLIC_URL: ${PUBLIC_URL}
       UPLOAD_DIR: /app/uploads
     volumes:
       - uploads:/app/uploads
-    ports:
-      - "8000:8000"
+      - models:/models
+    # reach a model server that runs on the same machine as Docker
+    extra_hosts:
+      - host.docker.internal:host-gateway
     depends_on:
       postgres:
         condition: service_healthy
@@ -58,20 +88,38 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 90s
 
   frontend:
+    <<: *service
     build:
       context: ./frontend
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_API_URL: http://backend:8000
-    ports:
-      - "3000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  backup:
+    <<: *service
+    image: postgres:16-alpine
+    entrypoint: ["sh", "/backup.sh"]
+    init: true
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-7}
+    volumes:
+      - ./deploy/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+      - uploads:/uploads:ro
     depends_on:
       backend:
         condition: service_healthy
 
 volumes:
+  caddy_data:
   pgdata:
   qdrant_data:
   uploads:
+  models:

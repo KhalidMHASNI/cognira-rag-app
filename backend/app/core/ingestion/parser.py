@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import csv
 import logging
+import threading
+import time
+from functools import wraps
 from pathlib import Path
 
 from app.config import settings
@@ -16,6 +19,22 @@ SUPPORTED_EXTENSIONS = PAGED | {".docx", ".txt", ".md", ".csv", ".html"}
 
 # a page with less text than this is treated as a scan
 MIN_PAGE_TEXT = 20
+
+_pymupdf_lock = threading.Lock()
+
+
+def one_at_a_time(function):
+    """PyMuPDF crashes when two threads use it, even on different files.
+
+    Every use of it goes through this, and its objects must not outlive the call.
+    """
+
+    @wraps(function)
+    def run(*args):
+        with _pymupdf_lock:
+            return function(*args)
+
+    return run
 
 
 def parse_document(file_path: str | Path) -> tuple[str, list[int]]:
@@ -37,18 +56,33 @@ def parse_document(file_path: str | Path) -> tuple[str, list[int]]:
 
 
 def _parse_pages(path: Path) -> tuple[str, list[int]]:
-    import pymupdf
-
     text = ""
     starts: list[int] = []
-    with pymupdf.open(path) as doc:
-        for page in doc:
-            starts.append(len(text))
-            content = page.get_text()
-            if len(content.strip()) < MIN_PAGE_TEXT:
-                content = _recognize(page) or content
-            text += content.strip() + "\n\n"
+    for index in range(page_count(path)):
+        starts.append(len(text))
+        text += _read_page(path, index) + "\n\n"
+        time.sleep(0.001)  # lets a waiting reader open a page during a long scan
     return text, starts
+
+
+@one_at_a_time
+def page_count(path: Path) -> int:
+    import pymupdf
+
+    with pymupdf.open(path) as doc:
+        return doc.page_count
+
+
+@one_at_a_time
+def _read_page(path: Path, index: int) -> str:
+    import pymupdf
+
+    with pymupdf.open(path) as doc:
+        page = doc[index]
+        text = page.get_text()
+        if len(text.strip()) < MIN_PAGE_TEXT:
+            text = _recognize(page) or text
+        return text.strip()
 
 
 def _recognize(page) -> str:
@@ -86,6 +120,7 @@ def _parse_csv(path: Path) -> str:
     )
 
 
+@one_at_a_time
 def _parse_html(path: Path) -> str:
     import pymupdf
 
