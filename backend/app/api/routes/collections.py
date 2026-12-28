@@ -7,26 +7,28 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.vectorstore.qdrant import ensure_collection
-from app.models.database import Collection as CollectionModel, Document
+from app.models.database import Collection as CollectionModel
+from app.models.database import Document
 from app.models.db import get_db
 from app.models.schemas import Collection, CollectionCreate
 
 router = APIRouter(prefix="/collections", tags=["collections"])
 
 
-@router.post("/", response_model=Collection)
+@router.post("", response_model=Collection)
 async def create_collection(
     data: CollectionCreate,
     db: AsyncSession = Depends(get_db),
 ) -> Collection:
     model = CollectionModel(name=data.name, description=data.description)
-    await ensure_collection(model.id)
     db.add(model)
+    await db.flush()  # assigns model.id
+    await ensure_collection(model.id)
     await db.commit()
     return Collection(id=model.id, name=model.name, description=model.description, created_at=model.created_at)
 
 
-@router.get("/", response_model=list[Collection])
+@router.get("", response_model=list[Collection])
 async def list_collections(db: AsyncSession = Depends(get_db)) -> list[Collection]:
     result = await db.execute(
         select(

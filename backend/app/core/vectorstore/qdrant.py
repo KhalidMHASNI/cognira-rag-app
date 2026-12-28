@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import logging
+import zlib
+
 from qdrant_client import AsyncQdrantClient, models
 
 from app.config import settings
 from app.core.rag.embeddings import get_embedding_provider
 from app.models.schemas import Chunk, RetrievedChunk
+
+log = logging.getLogger(__name__)
 
 _client: AsyncQdrantClient | None = None
 
@@ -84,7 +89,8 @@ def _build_sparse_vector(text: str) -> tuple[list[int], list[float]]:
     tokens = text.lower().split()
     freq: dict[int, float] = {}
     for token in tokens:
-        h = hash(token) % 50000
+        # not hash(): it is salted per process, so stored vectors would stop matching queries
+        h = zlib.crc32(token.encode()) % 50000
         freq[h] = freq.get(h, 0) + 1.0
     indices = sorted(freq.keys())
     values = [freq[i] for i in indices]
@@ -179,5 +185,5 @@ async def get_point_by_id(collection_id: str, point_id: str) -> str | None:
         if points:
             return (points[0].payload or {}).get("content")
     except Exception:
-        pass
+        log.exception("Could not load parent chunk %s", point_id)
     return None

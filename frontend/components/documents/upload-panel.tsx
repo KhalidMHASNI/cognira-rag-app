@@ -22,7 +22,7 @@ export function UploadPanel({ collectionId = "default" }: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    fetch(`${API_BASE}/documents/?collection_id=${collectionId}`)
+    fetch(`${API_BASE}/documents?collection_id=${collectionId}`)
       .then((r) => (r.ok ? r.json() : []))
       .then((docs: Document[]) => setDocuments(docs))
       .catch(() => {});

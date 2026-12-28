@@ -124,18 +124,18 @@ async def _stream_anthropic(messages: list[dict]) -> AsyncGenerator[str, None]:
 
 async def _stream_ollama(messages: list[dict]) -> AsyncGenerator[str, None]:
     import json
+
     import httpx
 
-    async with httpx.AsyncClient() as client:
-        async with client.stream(
-            "POST",
-            f"{settings.ollama_base_url}/api/chat",
-            json={"model": settings.llm_model, "messages": messages, "stream": True},
-            timeout=120.0,
-        ) as resp:
-            async for line in resp.aiter_lines():
-                if line:
-                    data = json.loads(line)
-                    content = data.get("message", {}).get("content", "")
-                    if content:
-                        yield content
+    async with httpx.AsyncClient() as client, client.stream(
+        "POST",
+        f"{settings.ollama_base_url}/api/chat",
+        json={"model": settings.llm_model, "messages": messages, "stream": True},
+        timeout=120.0,
+    ) as resp:
+        async for line in resp.aiter_lines():
+            if line:
+                data = json.loads(line)
+                content = data.get("message", {}).get("content", "")
+                if content:
+                    yield content

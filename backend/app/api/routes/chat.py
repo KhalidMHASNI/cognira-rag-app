@@ -38,7 +38,7 @@ async def _save_to_conversation(request: ChatRequest, response: ChatResponse) ->
         return conv.id
 
 
-@router.post("/", response_model=ChatResponse)
+@router.post("", response_model=ChatResponse)
 async def chat(request: ChatRequest) -> ChatResponse:
     response = await query(request)
     conv_id = await _save_to_conversation(request, response)

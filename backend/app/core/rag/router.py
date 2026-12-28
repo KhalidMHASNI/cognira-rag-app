@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import logging
+
 from app.config import settings
 from app.models.schemas import QueryRoute
+
+log = logging.getLogger(__name__)
 
 
 async def route_query(query: str) -> QueryRoute:
@@ -61,5 +65,5 @@ async def _llm_route(query: str) -> QueryRoute:
         if result in {"SIMPLE", "COMPLEX", "HYDE", "MULTI_HOP"}:
             return QueryRoute(result.lower())
     except Exception:
-        pass
+        log.exception("LLM routing failed, using the complex route")
     return QueryRoute.COMPLEX

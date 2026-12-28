@@ -11,8 +11,8 @@ from app.config import settings
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    from app.models.db import init_db
     from app.core.vectorstore.qdrant import ensure_collection
+    from app.models.db import init_db
     from app.services.seed import seed_default_collection
 
     await init_db()

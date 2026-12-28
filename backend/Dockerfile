@@ -6,8 +6,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+
+# dependencies only, so code changes keep this layer cached; the app runs from /app
+COPY pyproject.toml .
+RUN mkdir app && pip install --no-cache-dir .
 
 COPY . .
 

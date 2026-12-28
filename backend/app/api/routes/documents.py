@@ -81,7 +81,7 @@ async def upload_document(
     )
 
 
-@router.get("/", response_model=list[DocumentMetadata])
+@router.get("", response_model=list[DocumentMetadata])
 async def list_documents(
     collection_id: str = "default",
     db: AsyncSession = Depends(get_db),

@@ -9,18 +9,19 @@ from pathlib import Path
 
 from app.config import settings
 
-
 SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".doc", ".txt", ".md", ".csv", ".html"}
 
 
 async def ingest_directory(dir_path: str, collection_id: str = "default"):
-    from app.models.db import init_db, async_session
+    from app.api.routes.documents import _run_ingestion
     from app.core.vectorstore.qdrant import ensure_collection
-    from app.core.ingestion.processor import ingest_document
     from app.models.database import Document
+    from app.models.db import async_session, init_db
+    from app.services.seed import seed_default_collection
 
     await init_db()
     await ensure_collection(collection_id)
+    await seed_default_collection()
 
     source = Path(dir_path)
     if not source.is_dir():
@@ -50,13 +51,13 @@ async def ingest_directory(dir_path: str, collection_id: str = "default"):
             await db.commit()
 
         try:
-            await ingest_document(
+            await _run_ingestion(
                 doc_id, str(dest),
                 "application/octet-stream",
                 file_path.name, collection_id,
             )
             print(f"[{i}/{len(files)}] {file_path.name} ✓")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - one bad file must not stop the batch
             print(f"[{i}/{len(files)}] {file_path.name} ✗ — {e}")
 
 

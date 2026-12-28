@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import AsyncGenerator
 
-from app.core.rag.generator import generate_stream, _build_sources
+from app.core.rag.generator import _build_sources, generate_stream
 from app.core.rag.retriever import retrieve
 from app.core.rag.router import route_query
 from app.models.schemas import ChatRequest, ChatResponse

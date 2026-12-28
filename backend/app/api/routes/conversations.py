@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.database import Conversation, Message
+from app.models.database import Conversation
 from app.models.db import get_db
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
@@ -47,7 +47,7 @@ class MessageOut(BaseModel):
 ConversationDetail.model_rebuild()
 
 
-@router.get("/", response_model=list[ConversationSummary])
+@router.get("", response_model=list[ConversationSummary])
 async def list_conversations(
     collection_id: str = "default",
     db: AsyncSession = Depends(get_db),

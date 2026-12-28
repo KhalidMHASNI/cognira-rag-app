@@ -9,7 +9,7 @@ import numpy as np
 from app.config import settings
 from app.core.rag.embeddings import get_embedding_provider
 from app.core.rag.reranker import rerank
-from app.core.vectorstore.qdrant import collection_exists, hybrid_search, get_point_by_id
+from app.core.vectorstore.qdrant import collection_exists, get_point_by_id, hybrid_search
 from app.models.schemas import QueryRoute, RetrievedChunk
 
 log = logging.getLogger(__name__)
@@ -99,7 +99,7 @@ async def _decompose_query(query: str) -> list[str]:
             subs = [line.strip().lstrip("0123456789.-) ") for line in text.strip().splitlines() if line.strip()]
             return subs[:3] if subs else [query]
     except Exception:
-        pass
+        log.exception("LLM query decomposition failed, splitting on punctuation")
     parts = query.replace("?", "?\n").split("\n")
     return [p.strip() for p in parts if len(p.strip()) > 10][:3] or [query]
 

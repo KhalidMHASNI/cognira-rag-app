@@ -38,7 +38,7 @@ def _hash_key(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
-@router.post("/", response_model=KeyResponse)
+@router.post("", response_model=KeyResponse)
 async def create_key(data: KeyCreate, db: AsyncSession = Depends(get_db)) -> KeyResponse:
     raw_key = f"cog_{secrets.token_urlsafe(32)}"
     api_key = ApiKey(name=data.name, key_hash=_hash_key(raw_key))
@@ -50,7 +50,7 @@ async def create_key(data: KeyCreate, db: AsyncSession = Depends(get_db)) -> Key
     )
 
 
-@router.get("/", response_model=list[KeyInfo])
+@router.get("", response_model=list[KeyInfo])
 async def list_keys(db: AsyncSession = Depends(get_db)) -> list[KeyInfo]:
     result = await db.execute(select(ApiKey).order_by(ApiKey.created_at.desc()))
     return [

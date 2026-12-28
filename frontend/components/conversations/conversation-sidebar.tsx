@@ -15,7 +15,7 @@ export function ConversationSidebar({ collectionId, activeId, onSelect, onNew }:
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
 
   useEffect(() => {
-    fetch(`${API_BASE}/conversations/?collection_id=${collectionId}`)
+    fetch(`${API_BASE}/conversations?collection_id=${collectionId}`)
       .then((r) => (r.ok ? r.json() : []))
       .then(setConversations)
       .catch(() => {});

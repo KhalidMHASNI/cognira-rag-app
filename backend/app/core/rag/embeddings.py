@@ -22,6 +22,7 @@ async def _get_redis():
             _redis = aioredis.from_url(settings.redis_url, decode_responses=True)
             await _redis.ping()
         except Exception:
+            log.warning("Redis unavailable, embedding cache disabled", exc_info=True)
             _redis = False
     return _redis if _redis else None
 

@@ -17,7 +17,7 @@ export function CollectionSelector({ value, onChange }: Props) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    fetch(`${API_BASE}/collections/`)
+    fetch(`${API_BASE}/collections`)
       .then((r) => (r.ok ? r.json() : []))
       .then(setCollections)
       .catch(() => {});
@@ -33,7 +33,7 @@ export function CollectionSelector({ value, onChange }: Props) {
 
   async function handleCreate() {
     if (!newName.trim()) return;
-    const resp = await fetch(`${API_BASE}/collections/`, {
+    const resp = await fetch(`${API_BASE}/collections`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: newName.trim() }),

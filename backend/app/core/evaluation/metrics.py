@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-import json
+import logging
 from dataclasses import dataclass, field
 
 from app.config import settings
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -122,6 +124,6 @@ async def _llm_score(prompt: str) -> float:
             )
             text = (resp.choices[0].message.content or "0").strip()
             return max(0.0, min(1.0, float(text)))
-    except (ValueError, Exception):
-        pass
+    except Exception:
+        log.exception("LLM scoring failed, using the neutral score 0.5")
     return 0.5

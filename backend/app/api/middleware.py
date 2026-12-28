@@ -22,6 +22,7 @@ class ApiKeyMiddleware(BaseHTTPMiddleware):
             token = auth[7:]
             if token and not token.startswith("sk-"):
                 from sqlalchemy import select
+
                 from app.models.database import ApiKey
 
                 key_hash = _hash_key(token)
