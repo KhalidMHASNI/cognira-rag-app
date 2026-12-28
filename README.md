@@ -160,8 +160,8 @@ Most RAG apps do naive fixed-size chunking and single-vector search. That gets y
 ### Option 1: Docker (recommended)
 
 ```bash
-git clone https://github.com/KhalidMHASNI/cognira.git
-cd cognira
+git clone https://github.com/KhalidMHASNI/cognira-rag-app.git
+cd cognira-rag-app
 cp .env.example .env
 # Edit .env with your API keys (or use Ollama for fully local setup)
 docker compose -f docker-compose.prod.yml up
@@ -212,7 +212,7 @@ python -m app.cli ingest ./path/to/documents/ [collection_id]
 ## Project Structure
 
 ```
-cognira/
+cognira-rag-app/
 ├── backend/
 │   ├── app/
 │   │   ├── main.py                 # FastAPI application
